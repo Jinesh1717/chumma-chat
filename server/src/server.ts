@@ -258,14 +258,14 @@ export function createCampusServer() {
 
     res.cookie('chumma_device', signCookiePayload(deviceId), {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: IS_PROD ? 'none' : 'lax',
       secure: IS_PROD,
       maxAge: 30 * 24 * 60 * 60 * 1000,
     });
 
     res.cookie('chumma_session', signCookiePayload(issued.sessionToken), {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: IS_PROD ? 'none' : 'lax',
       secure: IS_PROD,
       maxAge: 24 * 60 * 60 * 1000,
     });
