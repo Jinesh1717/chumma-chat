@@ -50,7 +50,18 @@ export interface QueueStatus {
 }
 
 // Mini-game types
-export type GameType = 'doodle' | 'connect4' | null;
+export type GameType =
+  | 'doodle'
+  | 'connect4'
+  | 'wyr'
+  | 'emoji-cinema'
+  | 'trivia'
+  | 'typing-race'
+  | 'two-truths'
+  | 'word-chain'
+  | 'tictactoe'
+  | 'rps'
+  | null;
 
 export interface Connect4State {
   board: number[][]; // 6 rows x 7 cols: 0=empty, 1=player 1, 2=player 2

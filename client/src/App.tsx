@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { LandingEntrance } from './components/LandingEntrance.js';
 import { Lounge } from './components/Lounge.js';
+import { ExtraGameView } from './components/games/ExtraGames.js';
 import { useTheme } from './hooks/useTheme.js';
 import {
   UserSession,
@@ -49,6 +50,8 @@ export default function App() {
   const [activeGame, setActiveGame] = useState<GameType>(null);
   const [connect4State, setConnect4State] = useState<Connect4State | null>(null);
   const [doodleState, setDoodleState] = useState<DoodleState | null>(null);
+  const [moduleGameState, setModuleGameState] = useState<any>(null);
+  const [gameError, setGameError] = useState<string | null>(null);
   const [incomingStroke, setIncomingStroke] = useState<any>(null);
   const [incomingClear, setIncomingClear] = useState(false);
   const [gameChallenge, setGameChallenge] = useState<GameChallenge | null>(null);
@@ -229,6 +232,7 @@ export default function App() {
     socket.on('game_started', (payload: any) => {
       setGameChallenge(null);
       setActiveGame(payload.gameType);
+      setGameError(null);
 
       if (payload.gameType === 'connect4') {
         setConnect4State(payload.connect4State);
@@ -241,6 +245,16 @@ export default function App() {
           scores: payload.scores || {}
         });
       }
+    });
+
+    socket.on('game_state_update', (payload: { gameType: GameType; state: any }) => {
+      setActiveGame(payload.gameType);
+      setModuleGameState(payload.state);
+      setGameError(null);
+    });
+
+    socket.on('game_error', ({ message }: { message: string }) => {
+      setGameError(message);
     });
 
     socket.on('connect4_update', (newC4State: Connect4State) => {
@@ -288,6 +302,8 @@ export default function App() {
       setActiveGame(null);
       setConnect4State(null);
       setDoodleState(null);
+      setModuleGameState(null);
+      setGameError(null);
     });
 
     return () => {
@@ -363,15 +379,20 @@ export default function App() {
     socketRef.current.emit('send_icebreaker', { question });
   };
 
-  const handleChallengeGame = (gameType: 'doodle' | 'connect4') => {
+  const handleChallengeGame = (gameType: NonNullable<GameType>) => {
     if (!socketRef.current || !matchData) return;
     socketRef.current.emit('challenge_game', { gameType });
   };
 
-  const handleAcceptGame = (gameType: 'doodle' | 'connect4') => {
+  const handleAcceptGame = (gameType: NonNullable<GameType>) => {
     if (!socketRef.current || !matchData) return;
     socketRef.current.emit('accept_game', { gameType });
     setGameChallenge(null);
+  };
+
+  const handleGameAction = (payload: Record<string, unknown>) => {
+    if (!socketRef.current || !matchData || !activeGame) return;
+    socketRef.current.emit('game_action', { gameType: activeGame, payload });
   };
 
   const handleDeclineGame = () => {
@@ -469,6 +490,20 @@ export default function App() {
       onGuessDoodle={handleGuessDoodle}
       onTriggerSoundboard={handleTriggerSoundboard}
       onEndGame={handleEndGame}
+      customGameTray={
+        activeGame && activeGame !== 'connect4' && activeGame !== 'doodle' ? (
+          <ExtraGameView
+            gameType={activeGame}
+            state={moduleGameState}
+            socketId={socketId}
+            partnerPseudonym={matchData?.partnerPseudonym || 'Peer'}
+            gameError={gameError}
+            onAction={handleGameAction}
+            onRematch={() => handleChallengeGame(activeGame)}
+            onClose={handleEndGame}
+          />
+        ) : undefined
+      }
     />
   );
 }

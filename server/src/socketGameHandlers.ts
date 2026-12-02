@@ -1,6 +1,15 @@
 import { Server, Socket } from 'socket.io';
 import { Matchmaker } from './matchmaker.js';
-import { RoomGameState, Connect4State, DoodleState } from './types.js';
+import { RoomGameState, GameType } from './types.js';
+import { IGameModule, GameModuleContext, GameId } from './games/types.js';
+import { WyrGame } from './games/wyrGame.js';
+import { EmojiCinemaGame } from './games/emojiCinemaGame.js';
+import { TriviaGame } from './games/triviaGame.js';
+import { TypingRaceGame } from './games/typingRaceGame.js';
+import { TwoTruthsGame } from './games/twoTruthsGame.js';
+import { WordChainGame } from './games/wordChainGame.js';
+import { TicTacToeGame } from './games/ticTacToeGame.js';
+import { RpsGame } from './games/rpsGame.js';
 
 export const DOODLE_WORDS = [
   'Hostel Maggi', 'Canteen Samosa', 'Internal Exam', 'Strict Professor',
@@ -14,10 +23,34 @@ export class GameEngine {
   private io: Server;
   private matchmaker: Matchmaker;
   private roomGames: Map<string, RoomGameState> = new Map();
+  private moduleGames: Map<string, { module: IGameModule; ctx: GameModuleContext }> = new Map();
 
   constructor(io: Server, matchmaker: Matchmaker) {
     this.io = io;
     this.matchmaker = matchmaker;
+  }
+
+  private createModule(gameType: GameId): IGameModule | null {
+    switch (gameType) {
+      case 'wyr':
+        return new WyrGame();
+      case 'emoji-cinema':
+        return new EmojiCinemaGame();
+      case 'trivia':
+        return new TriviaGame();
+      case 'typing-race':
+        return new TypingRaceGame();
+      case 'two-truths':
+        return new TwoTruthsGame();
+      case 'word-chain':
+        return new WordChainGame();
+      case 'tictactoe':
+        return new TicTacToeGame();
+      case 'rps':
+        return new RpsGame();
+      default:
+        return null;
+    }
   }
 
   public getOrCreateRoomGame(roomId: string, p1: string, p2: string): RoomGameState {
@@ -36,11 +69,16 @@ export class GameEngine {
   }
 
   public cleanupRoom(roomId: string): void {
+    const modEntry = this.moduleGames.get(roomId);
+    if (modEntry) {
+      modEntry.module.end(modEntry.ctx, 'room_closed');
+      this.moduleGames.delete(roomId);
+    }
     this.roomGames.delete(roomId);
   }
 
   // --- 1. CHALLENGE & ACCEPT ---
-  public handleChallenge(socket: Socket, gameType: 'doodle' | 'connect4'): void {
+  public handleChallenge(socket: Socket, gameType: NonNullable<GameType>): void {
     const session = this.matchmaker.getSession(socket.id);
     if (!session || !session.currentRoomId || !session.partnerSocketId) return;
 
@@ -53,13 +91,42 @@ export class GameEngine {
     }
   }
 
-  public handleAccept(socket: Socket, gameType: 'doodle' | 'connect4'): void {
+  public handleAccept(socket: Socket, gameType: NonNullable<GameType>): void {
     const session = this.matchmaker.getSession(socket.id);
     if (!session || !session.currentRoomId || !session.partnerSocketId) return;
 
     const roomId = session.currentRoomId;
+    const prevMod = this.moduleGames.get(roomId);
+    if (prevMod) {
+      prevMod.module.end(prevMod.ctx, 'replaced');
+      this.moduleGames.delete(roomId);
+    }
+
     const roomGame = this.getOrCreateRoomGame(roomId, session.partnerSocketId, socket.id);
     roomGame.activeGame = gameType;
+
+    // Handle modular server-authoritative games
+    const mod = this.createModule(gameType);
+    if (mod) {
+      const ctx: GameModuleContext = {
+        roomId,
+        player1: roomGame.player1,
+        player2: roomGame.player2,
+        emitToRoom: (ev, payload) => this.io.to(roomId).emit(ev, payload),
+        emitToPlayer: (sid, ev, payload) => {
+          const target = this.io.sockets.sockets.get(sid);
+          if (target) target.emit(ev, payload);
+        },
+      };
+      this.moduleGames.set(roomId, { module: mod, ctx });
+      this.io.to(roomId).emit('game_started', {
+        gameType,
+        player1: roomGame.player1,
+        player2: roomGame.player2,
+      });
+      mod.start(ctx);
+      return;
+    }
 
     if (gameType === 'connect4') {
       // 6 rows x 7 cols
@@ -295,10 +362,25 @@ export class GameEngine {
     return true;
   }
 
+  public handleModuleAction(socket: Socket, gameType: GameId, payload: unknown): void {
+    const session = this.matchmaker.getSession(socket.id);
+    if (!session || !session.currentRoomId) return;
+
+    const entry = this.moduleGames.get(session.currentRoomId);
+    if (!entry || entry.module.type !== gameType) return;
+    entry.module.handleMove(entry.ctx, socket.id, payload);
+  }
+
   // --- 5. END / RESET GAME ---
   public handleEndGame(socket: Socket): void {
     const session = this.matchmaker.getSession(socket.id);
     if (!session || !session.currentRoomId) return;
+
+    const modEntry = this.moduleGames.get(session.currentRoomId);
+    if (modEntry) {
+      modEntry.module.end(modEntry.ctx, 'ended_by_user');
+      this.moduleGames.delete(session.currentRoomId);
+    }
 
     const roomGame = this.roomGames.get(session.currentRoomId);
     if (roomGame) {

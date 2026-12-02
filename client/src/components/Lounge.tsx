@@ -77,8 +77,8 @@ interface LoungeProps {
   onReportAndBlock: (reason: string) => void;
   onUncomfortableLeave: () => void;
   onSendIcebreaker: (question: string) => void;
-  onChallengeGame: (gameType: 'doodle' | 'connect4') => void;
-  onAcceptGame: (gameType: 'doodle' | 'connect4') => void;
+  onChallengeGame: (gameType: NonNullable<GameType>) => void;
+  onAcceptGame: (gameType: NonNullable<GameType>) => void;
   onDeclineGame: () => void;
   onMakeConnect4Move: (col: number) => void;
   onSendDoodleStroke: (strokeData: any) => void;
@@ -242,8 +242,8 @@ export const Lounge: React.FC<LoungeProps> = ({
           ) : customGameTray ? (
             customGameTray
           ) : (
-            <div className="space-y-3">
-              <div className="text-center py-2">
+            <div className="space-y-2">
+              <div className="text-center py-1">
                 <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Play a mini-game
                 </h4>
@@ -252,37 +252,37 @@ export const Lounge: React.FC<LoungeProps> = ({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onChallengeGame('connect4')}
-                className="w-full p-3.5 rounded-card bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-left transition-colors cursor-pointer flex items-center gap-3"
-              >
-                <span className="text-2xl" aria-hidden="true">🔴</span>
-                <div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Connect-4
+              {(
+                [
+                  { id: 'wyr', icon: '🤔', title: 'Would You Rather', desc: '6 campus questions & match score' },
+                  { id: 'emoji-cinema', icon: '🎬', title: 'Malayalam Cinema Emoji', desc: 'Guess films from emoji clues' },
+                  { id: 'trivia', icon: '🧠', title: 'Trivia Duel', desc: 'Best of 7 (KTU, cricket, movies, GK)' },
+                  { id: 'typing-race', icon: '⌨️', title: 'Typing Race', desc: 'Live WPM & accuracy sprint' },
+                  { id: 'two-truths', icon: '🎭', title: 'Two Truths & a Lie', desc: 'Write 3 statements, spot the lie' },
+                  { id: 'word-chain', icon: '🔤', title: 'Word Chain', desc: 'English & Manglish chain (15s)' },
+                  { id: 'connect4', icon: '🔴', title: 'Connect-4', desc: 'Turn-based 7×6 grid' },
+                  { id: 'doodle', icon: '🎨', title: 'Quick Doodle', desc: 'Draw & guess campus prompts' },
+                  { id: 'tictactoe', icon: '❌', title: 'Tic-Tac-Toe', desc: 'Classic 3×3 warm-up' },
+                  { id: 'rps', icon: '✊', title: 'Rock-Paper-Scissors', desc: 'Best of 5 quick match' },
+                ] as Array<{ id: NonNullable<GameType>; icon: string; title: string; desc: string }>
+              ).map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => onChallengeGame(g.id)}
+                  className="w-full p-2.5 rounded-card bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-left transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <span className="text-xl" aria-hidden="true">{g.icon}</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {g.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {g.desc}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Turn-based 7×6 grid
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onChallengeGame('doodle')}
-                className="w-full p-3.5 rounded-card bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-left transition-colors cursor-pointer flex items-center gap-3"
-              >
-                <span className="text-2xl" aria-hidden="true">🎨</span>
-                <div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Quick Doodle
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Draw & guess campus prompts
-                  </div>
-                </div>
-              </button>
+                </button>
+              ))}
             </div>
           )
         ) : (

@@ -16,12 +16,30 @@ export const reportBlockSchema = z.object({
   reason: z.string().max(200).optional(),
 }).optional();
 
+const ALL_GAME_TYPES = [
+  'doodle',
+  'connect4',
+  'wyr',
+  'emoji-cinema',
+  'trivia',
+  'typing-race',
+  'two-truths',
+  'word-chain',
+  'tictactoe',
+  'rps',
+] as const;
+
 export const challengeGameSchema = z.object({
-  gameType: z.enum(['doodle', 'connect4']),
+  gameType: z.enum(ALL_GAME_TYPES),
 });
 
 export const acceptGameSchema = z.object({
-  gameType: z.enum(['doodle', 'connect4']),
+  gameType: z.enum(ALL_GAME_TYPES),
+});
+
+export const gameActionSchema = z.object({
+  gameType: z.enum(ALL_GAME_TYPES),
+  payload: z.record(z.string(), z.unknown()),
 });
 
 export const gameMoveSchema = z.object({

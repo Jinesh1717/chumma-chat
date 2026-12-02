@@ -28,6 +28,7 @@ import {
   reportBlockSchema,
   challengeGameSchema,
   acceptGameSchema,
+  gameActionSchema,
   gameMoveSchema,
   canvasStrokeSchema,
   guessDoodleSchema,
@@ -533,6 +534,15 @@ export function createCampusServer() {
       });
       if (!res.ok) return;
       gameEngine.handleConnect4Move(socket, res.data.col);
+    });
+
+    socket.on('game_action', (payload: unknown) => {
+      const res = validateAndRateLimit(socket, 'game_action', gameActionSchema, payload, {
+        max: 40,
+        windowMs: 5_000,
+      });
+      if (!res.ok) return;
+      gameEngine.handleModuleAction(socket, res.data.gameType, res.data.payload);
     });
 
     socket.on('sync_canvas_stroke', (payload: unknown) => {
