@@ -138,6 +138,7 @@ export const Lounge: React.FC<LoungeProps> = ({
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false);
   const [showSkipConfirm, setShowSkipConfirm] = useState(false);
   const [rulesAccepted, setRulesAccepted] = useState(() => {
     return typeof window !== 'undefined' && localStorage.getItem('campus_rules_accepted') === 'true';
@@ -350,6 +351,13 @@ export const Lounge: React.FC<LoungeProps> = ({
               <span className="hidden sm:inline">Break the Ice</span>
             </Button>
           )}
+
+          <IconButton
+            label="Privacy and community rules"
+            onClick={() => setShowPrivacyModal(true)}
+          >
+            <ShieldCheck className="w-4 h-4" />
+          </IconButton>
 
           <IconButton
             label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
@@ -727,6 +735,36 @@ export const Lounge: React.FC<LoungeProps> = ({
           </>
         )}
       </main>
+
+      {/* PRIVACY & RULES MODAL */}
+      <Modal
+        open={showPrivacyModal}
+        onClose={() => setShowPrivacyModal(false)}
+        title="Privacy & Community Rules"
+      >
+        <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300">
+          <div>
+            <h3 className="font-semibold text-slate-900 dark:text-white mb-1">What we store</h3>
+            <p>
+              Raw email addresses are never stored or logged after OTP verification. We store only a salted cryptographic hash (<code>emailHash</code>) in memory to enforce bans and prevent repeat abuse.
+            </p>
+          </div>
+          <div>
+            <h3 className="font-semibold text-slate-900 dark:text-white mb-1">Reports & Transcripts</h3>
+            <p>
+              If you report a peer, the last 10 messages of the room are attached for moderator review and automatically purged after 7 days.
+            </p>
+          </div>
+          <div>
+            <h3 className="font-semibold text-slate-900 dark:text-white mb-1">Community Rules</h3>
+            <ul className="list-disc pl-4 space-y-1">
+              <li>Be kind and respectful to fellow students.</li>
+              <li>Do not share or ask for personal info, gender, phone numbers, or social handles.</li>
+              <li>Sexual, explicit, or harassing content results in immediate termination and bans.</li>
+            </ul>
+          </div>
+        </div>
+      </Modal>
 
       {/* COMMUNITY RULES MODAL */}
       <Modal

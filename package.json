@@ -1,23 +1,25 @@
 {
-  "name": "campus-drift-and-chat",
-  "version": "1.0.0",
-  "description": "Bruno Simon-inspired 3D physics-based interactive campus world with real-time anonymous student matchmaking & chat",
+  "name": "campus-lounge",
+  "version": "2.0.0",
+  "description": "Anonymous, campus-only real-time chat and mini-game lounge for verified college students",
   "scripts": {
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
+    "dev": "node -e \"const {spawn}=require('child_process');const s=spawn('npm',['run','dev:server'],{stdio:'inherit',shell:true});const c=spawn('npm',['run','dev:client'],{stdio:'inherit',shell:true});\"",
     "build:server": "npm --prefix server run build",
     "build:client": "npm --prefix client run build",
     "build": "npm run build:server && npm run build:client",
-    "test:moderation": "npm --prefix server run build && node server/dist/moderation.test.js"
+    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
+    "test:moderation": "npm --prefix server run build && node server/dist/moderation.test.js",
+    "test:integration": "npm --prefix server run build && node server/dist/integration.test.js",
+    "test": "npm run test:moderation && npm run test:integration"
   },
   "keywords": [
-    "threejs",
-    "bruno-simon",
-    "physics",
+    "campus-chat",
     "socketio",
     "anonymous-chat",
-    "campus-network",
-    "moderation"
+    "moderation",
+    "mini-games"
   ],
   "author": "",
   "license": "MIT"
