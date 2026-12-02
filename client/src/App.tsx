@@ -189,6 +189,14 @@ export default function App() {
       });
     });
 
+    socket.on('account-banned', ({ message }: { message: string }) => {
+      setMatchData(null);
+      setInQueue(false);
+      setActiveGame(null);
+      setSession(null);
+      alert(message);
+    });
+
     // --- GAME SOCKET EVENTS ---
     socket.on('game_challenged', (challenge: GameChallenge) => {
       setGameChallenge(challenge);
@@ -335,6 +343,13 @@ export default function App() {
     socketRef.current.emit('report-block', { reason });
   };
 
+  const handleUncomfortableLeave = () => {
+    if (!socketRef.current || !matchData) return;
+    socketRef.current.emit('uncomfortable_leave');
+    setMatchData(null);
+    setActiveGame(null);
+  };
+
   const handleSendIcebreaker = (question: string) => {
     if (!socketRef.current || !matchData) return;
     socketRef.current.emit('send_icebreaker', { question });
@@ -430,6 +445,7 @@ export default function App() {
       onSendTyping={handleSendTyping}
       onSkipPartner={handleSkipPartner}
       onReportAndBlock={handleReportAndBlock}
+      onUncomfortableLeave={handleUncomfortableLeave}
       onSendIcebreaker={handleSendIcebreaker}
       onChallengeGame={handleChallengeGame}
       onAcceptGame={handleAcceptGame}

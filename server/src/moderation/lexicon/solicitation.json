@@ -1,0 +1,33 @@
+{
+  "_category": "solicitation",
+  "_severity": 3,
+  "_todo": "TODO(reviewers): Extend with phrases or Manglish terms used for solicitation, paid meetups, or minor-related exploitation.",
+  "terms": [
+    "sendpics",
+    "sendnudes",
+    "videocall",
+    "camshow",
+    "sugarbaby",
+    "sugardaddy",
+    "escort",
+    "paidfun",
+    "meetalone",
+    "hostelroom"
+  ],
+  "phrases": [
+    "send pic",
+    "send pics",
+    "send photo",
+    "send photos",
+    "send snap",
+    "show face",
+    "come alone",
+    "meet alone",
+    "room alone",
+    "hostel room",
+    "video call",
+    "on cam",
+    "minor",
+    "underage"
+  ]
+}

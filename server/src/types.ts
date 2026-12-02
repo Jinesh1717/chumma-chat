@@ -39,7 +39,7 @@ export interface ChatMessage {
 export interface ModerationResult {
   allowed: boolean;
   reason?: string;
-  category?: 'gender' | 'contact' | 'profanity' | 'length' | 'cooldown';
+  category?: 'gender' | 'contact' | 'profanity' | 'length' | 'cooldown' | 'sexual' | 'solicitation' | 'harassment';
   ruleMatched?: string;
 }
 

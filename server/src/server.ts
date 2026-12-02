@@ -17,7 +17,7 @@ import {
   issueDevSession,
   getIssuedSession,
 } from './auth.js';
-import { sanitizeText, moderateMessage } from './moderation.js';
+import { sanitizeText, moderateMessage, moderateMessageWithContext } from './moderation.js';
 import { Matchmaker } from './matchmaker.js';
 import { GameEngine } from './socketGameHandlers.js';
 import { ChatMessage } from './types.js';
@@ -368,7 +368,7 @@ export function createCampusServer() {
     });
 
     // Chat Messaging (max 5 per 5s)
-    socket.on('message-send', (payload: unknown) => {
+    socket.on('message-send', async (payload: unknown) => {
       const res = validateAndRateLimit(socket, 'message-send', messageSendSchema, payload, {
         max: 5,
         windowMs: 5_000,
@@ -391,9 +391,32 @@ export function createCampusServer() {
       }
 
       const cleanText = sanitizeText(res.data.text);
-      const modResult = moderateMessage(cleanText);
+      const modResult = await moderateMessageWithContext(
+        cleanText,
+        session.currentRoomId,
+        session.emailHash
+      );
 
       if (!modResult.allowed) {
+        // Explicit / solicitation / minor-related -> immediate chat termination + 24h or permanent ban
+        if (
+          modResult.severity >= 3 ||
+          modResult.involvesMinors ||
+          modResult.category === 'sexual' ||
+          modResult.category === 'solicitation'
+        ) {
+          gameEngine.cleanupRoom(session.currentRoomId);
+          matchmaker.handleSeriousOffense(
+            socket.id,
+            modResult.category || 'sexual',
+            modResult.severity || 3,
+            Boolean(modResult.involvesMinors),
+            modResult.reason || 'Explicit or solicitation content'
+          );
+          return;
+        }
+
+        // Mild / repeat -> warning + strike ladder (30s then 10 min)
         const infraction = matchmaker.registerInfraction(socket.id);
         socket.emit('moderation-warning', {
           message:
@@ -414,6 +437,8 @@ export function createCampusServer() {
         text: cleanText,
         timestamp: Date.now(),
       };
+
+      matchmaker.recordRoomMessage(session.currentRoomId, messagePayload);
 
       const partnerSocket = io.sockets.sockets.get(session.partnerSocketId);
       if (partnerSocket) {
@@ -468,7 +493,14 @@ export function createCampusServer() {
     socket.on('leave-chat', () => {
       const session = matchmaker.getSession(socket.id);
       if (session?.currentRoomId) gameEngine.cleanupRoom(session.currentRoomId);
-      matchmaker.leaveRoom(socket.id, 'You left the chat.');
+      matchmaker.leaveRoom(socket.id, 'Your partner left. This chat has ended.');
+    });
+
+    // "I'm uncomfortable" — ends chat immediately without penalty
+    socket.on('uncomfortable_leave', () => {
+      const session = matchmaker.getSession(socket.id);
+      if (session?.currentRoomId) gameEngine.cleanupRoom(session.currentRoomId);
+      matchmaker.leaveRoom(socket.id, 'Your partner left. This chat has ended.');
     });
 
     // Mini-games & Soundboard

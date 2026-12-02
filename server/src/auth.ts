@@ -66,28 +66,28 @@ const otpStore = new Map<string, OtpRecord>();
 const emailRateStore = new Map<string, EmailRateRecord>();
 const issuedSessions = new Map<string, IssuedSession>();
 
-const ROMANTIC_ADJECTIVES = [
-  'Velvet', 'Crimson', 'Sweetheart', 'Starlight', 'Cupid', 'Ruby', 'Scarlet',
-  'Rose', 'Blushing', 'Enchanted', 'Secret', 'Moonlit', 'Forever', 'Passionate',
-  'Tender', 'Celestial', 'Dreamy', 'Cherry', 'Golden', 'Darling', 'Honey'
+const NEUTRAL_ADJECTIVES = [
+  'Quiet', 'Sunny', 'Breezy', 'Clever', 'Calm', 'Swift', 'Bright', 'Steady',
+  'Misty', 'Silver', 'Amber', 'Cedar', 'Coral', 'Dusk', 'Echo', 'Fresh',
+  'Green', 'Happy', 'Kind', 'Lively', 'Maple', 'Noble'
 ];
 
-const ROMANTIC_NOUNS = [
-  'Crush', 'Romance', 'Admirer', 'Flame', 'Drifter', 'Soul', 'Heart', 'Spark',
-  'Serenade', 'Whisper', 'Charm', 'Dreamer', 'Rover', 'Cherub', 'Beloved',
-  'Cupid', 'Beacon', 'Poet', 'Rose', 'Angel', 'Butterfly'
+const NEUTRAL_NOUNS = [
+  'Banyan', 'Crew', 'Owl', 'Scholar', 'Runner', 'Hiker', 'Coder', 'Sketch',
+  'Reader', 'Camper', 'Drifter', 'Pilot', 'Rover', 'Walker', 'Sprout',
+  'Pebble', 'River', 'Cloud', 'Lantern', 'Compass', 'Notebook'
 ];
 
-const CAR_COLORS = [
-  '#e11d48', '#be123c', '#f43f5e', '#fb7185',
-  '#4f46e5', '#6366f1', '#0ea5e9', '#10b981'
+const BADGE_COLORS = [
+  '#4f46e5', '#6366f1', '#0ea5e9', '#10b981',
+  '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6'
 ];
 
 export function generatePseudonym(): { pseudonym: string; avatarColor: string } {
-  const adj = ROMANTIC_ADJECTIVES[Math.floor(Math.random() * ROMANTIC_ADJECTIVES.length)];
-  const noun = ROMANTIC_NOUNS[Math.floor(Math.random() * ROMANTIC_NOUNS.length)];
+  const adj = NEUTRAL_ADJECTIVES[Math.floor(Math.random() * NEUTRAL_ADJECTIVES.length)];
+  const noun = NEUTRAL_NOUNS[Math.floor(Math.random() * NEUTRAL_NOUNS.length)];
   const num = Math.floor(100 + Math.random() * 900);
-  const color = CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
+  const color = BADGE_COLORS[Math.floor(Math.random() * BADGE_COLORS.length)];
 
   return {
     pseudonym: `${adj}${noun} #${num}`,

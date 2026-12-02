@@ -1,0 +1,26 @@
+{
+  "_category": "contact-bait",
+  "_severity": 1,
+  "_todo": "TODO(reviewers): Extend with Manglish/English phrases trying to move off-platform.",
+  "terms": [
+    "dmme",
+    "textme",
+    "callme",
+    "pingme",
+    "addme"
+  ],
+  "phrases": [
+    "dm me",
+    "text me",
+    "call me",
+    "add me on",
+    "ping me on",
+    "my number",
+    "your number",
+    "ur number",
+    "give number",
+    "send number",
+    "off this app",
+    "another app"
+  ]
+}

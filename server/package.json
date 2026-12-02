@@ -5,7 +5,7 @@
   "description": "Real-time anonymous campus-only matchmaking & chat server",
   "main": "dist/server.js",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node -e \"const fs=require('fs'),p=require('path');const src='src/moderation/lexicon',dst='dist/moderation/lexicon';fs.mkdirSync(dst,{recursive:true});for(const f of fs.readdirSync(src))if(f.endsWith('.json'))fs.copyFileSync(p.join(src,f),p.join(dst,f));\"",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts"
   },

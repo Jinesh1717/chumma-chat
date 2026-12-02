@@ -52,15 +52,15 @@ export const CAMPUS_ICEBREAKERS = [
 ];
 
 export const FUNNY_PREFIXES = [
-  "Backlog", "Canteen", "LateComer", "Proxy", "Hostel", "Maggi", "ZeroAttendance",
-  "LastBench", "VadaPav", "AllNighter", "VivaSurviver", "Samosa", "Chai", "ExamGhost",
-  "LabRat", "BunkMaster", "DebugDemon", "CoffeeZombie", "GossipLord", "SleeperCell"
+  "Quiet", "Canteen", "Library", "Hostel", "Campus", "Morning", "Evening",
+  "LastBench", "Lab", "Coffee", "Chai", "Sketch", "Notebook", "Banyan",
+  "Cedar", "Rainy", "Swift", "Clever", "Calm", "Study"
 ];
 
 export const FUNNY_SUFFIXES = [
-  "Slayer", "Vada", "King", "Queen", "Wizard", "Ninja", "Overlord", "Hustler",
-  "Ghost", "Specialist", "Pro", "Philosopher", "Hero", "Legend", "Bandit",
-  "Sensei", "Knight", "Gremlin", "Phantom", "Racer"
+  "Banyan", "Crew", "Owl", "Scholar", "Runner", "Walker", "Coder", "Reader",
+  "Vada", "Samosa", "Drifter", "Pilot", "Rover", "Sprout", "Lantern",
+  "Compass", "Explorer", "Camper", "Thinker", "Buddy"
 ];
 
 export const DOODLE_PROMPTS = [
@@ -94,7 +94,7 @@ export const AVATAR_LIST = [
   { id: 'gamepad', emoji: '🎮', label: 'Pro Gamer', color: '#a855f7' },
   { id: 'alien', emoji: '👾', label: 'Alien Coder', color: '#10b981' },
   { id: 'racer', emoji: '🏎️', label: 'Speedy Rover', color: '#ef4444' },
-  { id: 'cupid', emoji: '💖', label: 'Campus Cupid', color: '#ec4899' },
+  { id: 'cupid', emoji: '🦉', label: 'Library Owl', color: '#4f46e5' },
   { id: 'ghost', emoji: '👻', label: 'Ghost Proxy', color: '#6366f1' },
   { id: 'coffee', emoji: '☕', label: 'Caffeine Demon', color: '#8b5cf6' },
   { id: 'maggi', emoji: '🍜', label: 'Hostel Chef', color: '#f97316' },

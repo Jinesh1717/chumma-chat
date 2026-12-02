@@ -62,6 +62,7 @@ interface LoungeProps {
   onSendTyping: (isTyping: boolean) => void;
   onSkipPartner: () => void;
   onReportAndBlock: (reason: string) => void;
+  onUncomfortableLeave: () => void;
   onSendIcebreaker: (question: string) => void;
   onChallengeGame: (gameType: 'doodle' | 'connect4') => void;
   onAcceptGame: (gameType: 'doodle' | 'connect4') => void;
@@ -101,6 +102,7 @@ export const Lounge: React.FC<LoungeProps> = ({
   onSendTyping,
   onSkipPartner,
   onReportAndBlock,
+  onUncomfortableLeave,
   onSendIcebreaker,
   onChallengeGame,
   onAcceptGame,
@@ -116,7 +118,28 @@ export const Lounge: React.FC<LoungeProps> = ({
   const [activeSideTab, setActiveSideTab] = useState<'games' | 'soundboard'>('games');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [rulesAccepted, setRulesAccepted] = useState(() => {
+    return typeof window !== 'undefined' && localStorage.getItem('campus_rules_accepted') === 'true';
+  });
+  const [showRulesModal, setShowRulesModal] = useState(false);
   const [reportReason, setReportReason] = useState('Inappropriate behavior or community guidelines violation');
+
+  const handleFindChatClick = () => {
+    if (!rulesAccepted) {
+      setShowRulesModal(true);
+      return;
+    }
+    onJoinQueue();
+  };
+
+  const handleAcceptRules = () => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('campus_rules_accepted', 'true');
+    }
+    setRulesAccepted(true);
+    setShowRulesModal(false);
+    onJoinQueue();
+  };
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -238,10 +261,10 @@ export const Lounge: React.FC<LoungeProps> = ({
           {/* Hop in queue if idle */}
           {!inQueue && !matchData && (
             <button
-              onClick={onJoinQueue}
+              onClick={handleFindChatClick}
               className="px-4 py-2 rounded-xl font-black text-xs bg-gradient-to-r from-[#ff4370] to-[#ff85a1] hover:opacity-90 text-white shadow-lg shadow-rose-500/30 transition-all cursor-pointer"
             >
-              Match with Peer
+              Find a chat
             </button>
           )}
         </div>
@@ -303,11 +326,11 @@ export const Lounge: React.FC<LoungeProps> = ({
               </p>
 
               <button
-                onClick={onJoinQueue}
+                onClick={handleFindChatClick}
                 className="w-full py-3.5 px-6 rounded-2xl font-black text-sm bg-gradient-to-r from-[#ff4370] via-[#ff5c8a] to-[#ff85a1] hover:opacity-95 text-white shadow-xl shadow-rose-500/35 transition-all cursor-pointer flex items-center justify-center gap-2"
               >
                 <Radio className="w-4 h-4 animate-pulse" />
-                <span>Start Anonymous Match</span>
+                <span>Find a chat</span>
               </button>
             </motion.div>
           </div>
@@ -342,6 +365,14 @@ export const Lounge: React.FC<LoungeProps> = ({
 
                 {/* Safety Action Toolbar */}
                 <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={onUncomfortableLeave}
+                    title="End chat immediately without penalty"
+                    className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-rose-500/20 text-rose-200 hover:text-white text-xs font-semibold transition-all cursor-pointer"
+                  >
+                    I&apos;m uncomfortable
+                  </button>
+
                   <button
                     onClick={onSkipPartner}
                     title="Skip to next peer (ESC)"
@@ -440,7 +471,16 @@ export const Lounge: React.FC<LoungeProps> = ({
                           : 'bg-white text-rose-950 font-medium rounded-tl-none shadow-md border border-rose-200'
                       }`}
                     >
-                      {msg.text}
+                      <span>{msg.text}</span>
+                      {msg.isIcebreaker && (
+                        <button
+                          type="button"
+                          onClick={handleRandomIcebreaker}
+                          className="block mt-1.5 text-[11px] font-bold text-amber-200 hover:text-white underline cursor-pointer"
+                        >
+                          Skip this icebreaker
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -641,6 +681,40 @@ export const Lounge: React.FC<LoungeProps> = ({
           </>
         )}
       </div>
+
+      {/* FIRST-TIME COMMUNITY RULES MODAL */}
+      {showRulesModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="p-6 rounded-3xl bg-[#1a080f] border border-rose-500/30 max-w-sm w-full text-rose-50 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-300 flex items-center justify-center mx-auto mb-4">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-center text-white mb-2">
+              Campus Community Rules
+            </h3>
+            <ul className="text-xs text-rose-200/90 space-y-2 mb-5 list-disc pl-4">
+              <li>Be kind and respectful to fellow students.</li>
+              <li>Do not share or ask for personal info, phone numbers, or social handles.</li>
+              <li>No sexual, explicit, or harassing talk.</li>
+              <li>Violations trigger automatic chat termination and account bans.</li>
+            </ul>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setShowRulesModal(false)}
+                className="flex-1 py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-rose-200 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAcceptRules}
+                className="flex-1 py-2 px-3 rounded-xl bg-[#ff4370] hover:bg-[#ff5c8a] text-xs font-bold text-white shadow-lg transition-colors cursor-pointer"
+              >
+                I Agree, Find a chat
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* REPORT & BLOCK MODAL */}
       {showReportModal && (

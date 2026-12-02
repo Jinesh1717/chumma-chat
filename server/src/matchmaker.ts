@@ -1,23 +1,35 @@
-import { Server, Socket } from 'socket.io';
+import { Server } from 'socket.io';
 import { v4 as uuidv4 } from 'uuid';
-import { UserSession, QueueStatus } from './types.js';
+import { UserSession, QueueStatus, ChatMessage } from './types.js';
 import { generatePseudonym } from './auth.js';
+import { banStore } from './bans.js';
+import { contextTracker } from './moderation/context.js';
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
 export interface ModeratorReport {
   id: string;
   reporterPseudonym: string;
   reportedPseudonym: string;
   reportedSessionToken: string;
+  category: string;
+  severity: number;
   reason: string;
+  recentMessages: Array<{ senderPseudonym: string; text: string; timestamp: number }>;
   timestamp: number;
+  expiresAt: number;
 }
 
 export class Matchmaker {
   private io: Server;
   private sessions: Map<string, UserSession> = new Map(); // socketId -> UserSession
-  private tokenToBlockedPairs: Map<string, Set<string>> = new Map(); // sessionToken -> Set of blocked sessionTokens
+  private tokenToBlockedPairs: Map<string, Set<string>> = new Map(); // emailHash -> Set of blocked emailHashes
   private waitingQueue: string[] = []; // Array of socketIds waiting for a match
   private activeRooms: Map<string, { user1: string; user2: string; startedAt: number }> = new Map();
+  private roomTranscripts: Map<string, Array<{ senderPseudonym: string; text: string; timestamp: number }>> = new Map();
+  private seriousOffenses: Map<string, number> = new Map(); // emailHash -> count
+  private cooldownEscalations: Map<string, number> = new Map(); // emailHash -> number of cooldowns triggered
   private reportsLog: ModeratorReport[] = [];
 
   constructor(io: Server) {
@@ -325,26 +337,48 @@ export class Matchmaker {
       }
     }
 
-    // Log the report for administrative moderation
+    const roomId = session.currentRoomId;
+    const recentMessages = roomId ? [...(this.roomTranscripts.get(roomId) || [])] : [];
+
+    // Log the report for administrative moderation (auto-purged after 7 days)
+    const now = Date.now();
     const report: ModeratorReport = {
       id: uuidv4(),
       reporterPseudonym: session.pseudonym,
       reportedPseudonym,
       reportedSessionToken,
+      category: 'user-report',
+      severity: 2,
       reason: reason || 'Inappropriate behavior or community guidelines violation',
-      timestamp: Date.now()
+      recentMessages,
+      timestamp: now,
+      expiresAt: now + SEVEN_DAYS_MS,
     };
     this.reportsLog.push(report);
 
+    if (roomId) {
+      this.roomTranscripts.delete(roomId);
+      contextTracker.clearRoom(roomId);
+    }
+
     // Terminate room and inform both
-    this.leaveRoom(socketId, 'Room terminated due to user report. You will never be matched with this peer again.');
+    this.leaveRoom(socketId, 'Your partner left. This chat has ended.');
 
     const socket = this.io.sockets.sockets.get(socketId);
     if (socket) {
       socket.emit('report-acknowledged', {
-        message: 'Peer reported and permanently blocked. Matchmaking blacklist updated.'
+        message: 'Peer reported and blocked. You will not be matched together again.'
       });
     }
+  }
+
+  public recordRoomMessage(roomId: string, msg: ChatMessage): void {
+    const existing = this.roomTranscripts.get(roomId) || [];
+    const updated = [
+      ...existing,
+      { senderPseudonym: msg.senderPseudonym, text: msg.text, timestamp: msg.timestamp }
+    ].slice(-10);
+    this.roomTranscripts.set(roomId, updated);
   }
 
   public registerInfraction(socketId: string): { count: number; cooldownSeconds: number } {
@@ -353,14 +387,81 @@ export class Matchmaker {
 
     session.infractionCount += 1;
 
-    // 3 consecutive infractions -> 30-second cooldown
+    // Enforcement ladder: 3 mild strikes -> 30s cooldown, repeat -> 10 min (600s)
     if (session.infractionCount >= 3) {
-      session.cooldownUntil = Date.now() + 30 * 1000;
-      session.infractionCount = 0; // reset counter after penalty
-      return { count: 3, cooldownSeconds: 30 };
+      const priorCooldowns = this.cooldownEscalations.get(session.emailHash) || 0;
+      const cooldownSeconds = priorCooldowns === 0 ? 30 : 600;
+      this.cooldownEscalations.set(session.emailHash, priorCooldowns + 1);
+
+      session.cooldownUntil = Date.now() + cooldownSeconds * 1000;
+      session.infractionCount = 0;
+      return { count: 3, cooldownSeconds };
     }
 
     return { count: session.infractionCount, cooldownSeconds: 0 };
+  }
+
+  public handleSeriousOffense(
+    socketId: string,
+    category: string,
+    severity: number,
+    involvesMinors: boolean = false,
+    reason: string = 'Severe safety policy violation'
+  ): { permanent: boolean; expiresAt: number | null } {
+    const session = this.sessions.get(socketId);
+    if (!session) return { permanent: false, expiresAt: Date.now() + TWENTY_FOUR_HOURS_MS };
+
+    const count = (this.seriousOffenses.get(session.emailHash) || 0) + 1;
+    this.seriousOffenses.set(session.emailHash, count);
+
+    const permanent = involvesMinors || count >= 3;
+    const now = Date.now();
+    const expiresAt = permanent ? null : now + TWENTY_FOUR_HOURS_MS;
+
+    banStore.setBan({
+      emailHash: session.emailHash,
+      reason,
+      severity: permanent ? 'permanent' : 'temp',
+      createdAt: now,
+      expiresAt,
+    });
+
+    const roomId = session.currentRoomId;
+    const recentMessages = roomId ? [...(this.roomTranscripts.get(roomId) || [])] : [];
+
+    this.reportsLog.push({
+      id: uuidv4(),
+      reporterPseudonym: 'SYSTEM_AUTO_MOD',
+      reportedPseudonym: session.pseudonym,
+      reportedSessionToken: session.sessionToken,
+      category,
+      severity,
+      reason: permanent ? `[PERMANENT BAN] ${reason}` : `[24H BAN] ${reason}`,
+      recentMessages,
+      timestamp: now,
+      expiresAt: now + SEVEN_DAYS_MS,
+    });
+
+    // Notify partner neutrally and end chat immediately
+    if (roomId) {
+      this.roomTranscripts.delete(roomId);
+      contextTracker.clearRoom(roomId);
+    }
+    this.leaveRoom(socketId, 'Your partner left. This chat has ended.');
+
+    const offenderSocket = this.io.sockets.sockets.get(socketId);
+    if (offenderSocket) {
+      offenderSocket.emit('account-banned', {
+        permanent,
+        expiresAt,
+        message: permanent
+          ? 'Your account has been permanently suspended for severe policy violations.'
+          : 'Your chat was ended and your account is suspended for 24 hours due to explicit or solicitation content.',
+      });
+      offenderSocket.disconnect(true);
+    }
+
+    return { permanent, expiresAt };
   }
 
   public getStats(): QueueStatus {
@@ -372,6 +473,8 @@ export class Matchmaker {
   }
 
   public getReports(): ModeratorReport[] {
+    const now = Date.now();
+    this.reportsLog = this.reportsLog.filter((r) => r.expiresAt > now);
     return this.reportsLog;
   }
 
