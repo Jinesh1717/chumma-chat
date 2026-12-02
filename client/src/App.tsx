@@ -28,9 +28,12 @@ import { sounds } from './audio/soundEngine.js';
 
 const LazyIdukkiMap = lazy(() => import('./three/IdukkiMap.js'));
 
-const BACKEND_URL = typeof window !== 'undefined' && window.location.port === '5173'
-  ? 'http://localhost:4000'
-  : (typeof window !== 'undefined' ? window.location.origin : '');
+const ENV_BACKEND_URL = import.meta.env.VITE_BACKEND_URL as string | undefined;
+const BACKEND_URL = ENV_BACKEND_URL
+  ? ENV_BACKEND_URL.replace(/\/+$/, '')
+  : typeof window !== 'undefined' && window.location.port === '5173'
+    ? 'http://localhost:4000'
+    : (typeof window !== 'undefined' ? window.location.origin : '');
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
