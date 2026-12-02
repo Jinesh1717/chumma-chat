@@ -1,30 +1,28 @@
 # Changelog
 
-## Phase 1: Security & Auth
-- Replaced instant email login with 2-step 6-digit OTP verification (`POST /api/auth/request-otp`, `POST /api/auth/verify-otp`) using salted `HMAC-SHA256` hashes, 10-minute expiry, 5-attempt cap, and `nodemailer` SMTP delivery (dev console fallback).
-- Gated dev quick-login UI and `/api/auth/dev-verify` behind `import.meta.env.DEV` / `NODE_ENV !== 'production'`.
-- Protected `GET /api/admin/reports` with constant-time `ADMIN_TOKEN` verification.
-- Hardened Socket.IO with handshake session-token authentication, `zod` payload validation on all events, and per-socket sliding-window rate limits.
-- Added `helmet`, strict `CLIENT_ORIGIN` CORS allowlist, `16kb` JSON body limit, `trust proxy`, `.env.example`, and `InMemoryBanStore` keyed by `emailHash`.
-- Deleted legacy 3D WebGL files and removed `three` / `@types/three`.
+## Chumma Chat v2.1.0
+### Phase 0: Rebrand & Cleanup
+- Rebranded the application to **Chumma Chat** ("Just chat.").
+- Removed all email/OTP verification, college domain restrictions, and legacy references (`server/src/auth.ts` replaced by `server/src/session.ts`).
+- Neutralized all pseudonyms and UI copy.
 
-## Phase 2: Layered Safety & Moderation
-- Implemented 5-layer moderation pipeline under `server/src/moderation/` (`normalize.ts`, `canonical.ts`, `lexicon.ts`, `context.ts`, `llm.ts`) with Malayalam-to-Roman transliteration and Manglish phonetic canonicalization.
-- Added `server/src/moderation/lexicon/*.json` starter lexicons and `README.md`.
-- Implemented the enforcement ladder: mild strikes (30s -> 10m cooldown), 24h bans on explicit/solicitation content, and permanent bans on 3rd serious offense or minor-related content.
-- Attached last 10 room messages to reports with 7-day automatic purge.
-- Neutralized pseudonyms and copy ("Find a chat"), added first-time Community Rules modal, "Skip this icebreaker", and "I'm uncomfortable" penalty-free exit.
-- Expanded `moderation.test.ts` to 60 message cases plus unit tests.
+### Phase 1: Abuse Prevention Without Login
+- Added Cloudflare Turnstile verification on `POST /api/session` (dev/unset secret bypass with warning).
+- Added `httpOnly` signed `chumma_device` and `chumma_session` cookies (`cookie-parser`), salted IP HMAC hashing (`ipHash`), `MAX_SOCKETS_PER_IP` (default `3`), global/session rate limits, and shadow-banning in `matchmaker.ts`.
 
-## Phase 3: Clean Messenger GUI Redesign
-- Replaced dark-crimson glassmorphism with a neutral slate + `indigo-600` Clean Messenger design system, `Inter` + `Noto Sans Malayalam` fonts, light/dark theme toggle (`localStorage`), and `prefers-reduced-motion` support.
-- Created reusable UI primitives in `client/src/components/ui/`.
-- Redesigned `LandingEntrance`, `Lounge`, `Connect4Game`, `DoodleGame`, and `Soundboard` with grouped messages, day divider, calm queue state, reconnect toast, mobile bottom sheet, and ARIA live regions.
+### Phase 2: Moderation & Device-Ban Alignment
+- Routed all moderation, strike-ladder cooldowns, 24h/permanent bans, and shadow-bans through `deviceId` and `ipHash`.
 
-## Phase 4: Server-Authoritative Mini-Games
-- Added `IGameModule` interface and 8 new server-authoritative games under `server/src/games/`: Would You Rather, Malayalam Cinema Emoji Guess, Trivia Duel, Typing Race, Two Truths & a Lie, Word Chain, Tic-Tac-Toe, and Rock-Paper-Scissors.
-- Added unified `ExtraGameView` client component and 10-game picker in `Lounge.tsx`.
+### Phase 3: Clean Messenger Motion System
+- Added `OdometerCounter`, `TiltCard` (CSS 3D tilt + cursor glow), `useReduceEffects`, shared-element `layoutId="user-avatar"` transition, spring message enter animations, and `soundEngine` cues (`playWhoosh`, `playLinkClick`, `playChime`, `triggerHaptic`).
 
-## Phase 5: Quality, Docs & Deploy
-- Added `server/src/integration.test.ts` covering OTP flow, admin auth, Socket.IO handshake auth, matchmaking, strike ladder, reports, and game happy paths.
-- Updated `package.json` (`dev`, `build`, `typecheck`, `test`), `Dockerfile`, `render.yaml`, `README.md`, and added an in-app Privacy & Rules modal.
+### Phase 4: Idukki Low-Poly 3D Map & First-Connection Animation
+- Built lazy-loaded `client/src/three/` (`IdukkiMap`, `IdukkiTerrain`, `UserPins`, `ConnectionArc`, `terrainMath`, `IdukkiMap2DFallback`) and `useConnectionSequence` state machine (`idle -> queue -> matched -> linking -> diving -> chat -> ended`).
+- Added IST (`Asia/Kolkata`) dawn/day/dusk/night palettes, stylized Idukki arch dam, reservoir waves, instanced trees, night fireflies, live anonymous `presence-pins`, and automatic 2D fallback.
+
+### Phase 5 & 6: Games Polish, Tests & Docs
+- Applied `TiltCard` to all 10 server-authoritative mini-games.
+- Updated `server/src/integration.test.ts` (including Turnstile dev bypass, signed cookies, shadow-ban isolation, strike ladder, and games), `THIRD_PARTY.md`, `README.md`, `Dockerfile`, and `render.yaml`.
+
+## v2.0.0 (Earlier)
+- Implemented 5-layer moderation pipeline, Clean Messenger UI primitives, and 8 new server-authoritative mini-games.
