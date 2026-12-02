@@ -56,3 +56,11 @@ See `.env.example`:
 - **No accounts, no emails:** Raw email addresses are never collected or stored.
 - **What is stored:** A random `deviceId` cookie and a salted `HMAC-SHA256` hash of your IP address (`ipHash`) in memory to enforce rate limits and bans.
 - **Reports:** Report & Block attaches the last 10 room messages for moderator review (`GET /api/admin/reports` with `ADMIN_TOKEN`), automatically purged after **7 days**.
+
+
+## Glass UI, Emoji Rain, 3D Mini-Games & Quality Presets (Phases 7–10)
+- **Glass Design Tokens (`client/src/index.css`):** `.glass`, `.glass-strong`, `.glass-pill`, `.glass-grain`, `.glass-sheen` (rAF desktop cursor highlight), and `@supports not (backdrop-filter: blur(1px))` fallback.
+- **Ambient Emoji Rain (`client/src/background/`):** Offscreen-sprite Canvas 2D rain using a strictly safe, fun emoji whitelist (`☕ 🎮 🎧 ✨ 🔥 😂 🙌 🎉 🍿 ⚡`), IST time-of-day weights, cursor repulsion, and FPS auto-scaling.
+- **3D Game Stage & Adapters (`client/src/games3d/`):** ONE shared lazy-loaded R3F `<Canvas>` (`GameStage` via `LazyGameStage`, `dpr={[1, 1.5]}`) powering all 10 games + "Who starts?" coin flip + instanced `Confetti3D`, paired with pure state adapters (`adapters.ts`) and automatic 2D/accessible fallbacks.
+- **Adaptive Quality (`client/src/lib/quality.ts`):** `Effects: Auto / High / Medium / Low / Off` persisted in `localStorage` (`chumma_quality_pref`), automatically respecting `prefers-reduced-motion`, hardware hints, and live FPS.
+- **QA Checklist:** See [docs/QA.md](docs/QA.md).

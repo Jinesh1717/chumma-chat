@@ -149,7 +149,11 @@ export interface EmojiCinemaAdapted {
 
 export function adaptEmojiCinemaState(state: Record<string, unknown>, socketId: string): EmojiCinemaAdapted {
   const clue = typeof state?.emojis === 'string' ? state.emojis : typeof state?.clue === 'string' ? state.clue : '🎬🍿✨';
-  const emojis = Array.from(clue).filter((c) => c.trim().length > 0).slice(0, 6);
+  const SegmenterCtor = (Intl as unknown as { Segmenter?: new () => { segment: (s: string) => Iterable<{ segment: string }> } }).Segmenter;
+  const raw = SegmenterCtor
+    ? Array.from(new SegmenterCtor().segment(clue), (s) => s.segment)
+    : Array.from(clue).filter((c) => c !== '\uFE0F');
+  const emojis = raw.filter((c) => c.trim().length > 0).slice(0, 6);
   return {
     emojis: emojis.length > 0 ? emojis : ['🎬', '🍿', '✨'],
     solved: Boolean(state?.solved),

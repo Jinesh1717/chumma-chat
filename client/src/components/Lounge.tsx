@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { LazyGameStage } from '../games3d/LazyGameStage.js';
 import { computeCoinFlipWinner } from '../games3d/adapters.js';
+import type { QualityPreference } from '../lib/quality.js';
 import {
   UserSession,
   ChatMessage,
@@ -67,6 +68,8 @@ interface LoungeProps {
   isMuted: boolean;
   reduceEffects?: boolean;
   onToggleReduceEffects?: () => void;
+  qualityPreference?: QualityPreference;
+  onChangeQuality?: (q: QualityPreference) => void;
   theme: ThemeMode;
   activeGame: GameType;
   connect4State: Connect4State | null;
@@ -112,6 +115,8 @@ export const Lounge: React.FC<LoungeProps> = ({
   isMuted,
   reduceEffects = false,
   onToggleReduceEffects,
+  qualityPreference = 'auto',
+  onChangeQuality,
   theme,
   activeGame,
   connect4State,
@@ -370,6 +375,20 @@ export const Lounge: React.FC<LoungeProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {onChangeQuality && (
+            <select
+              aria-label="Visual effects quality"
+              value={qualityPreference}
+              onChange={(e) => onChangeQuality(e.target.value as QualityPreference)}
+              className="hidden sm:inline-block glass-pill px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="auto">Effects: Auto</option>
+              <option value="high">Effects: High</option>
+              <option value="medium">Effects: Medium</option>
+              <option value="low">Effects: Low</option>
+              <option value="off">Effects: Off</option>
+            </select>
+          )}
           {onToggleReduceEffects && (
             <IconButton
               label={reduceEffects ? 'Enable effects' : 'Reduce effects'}

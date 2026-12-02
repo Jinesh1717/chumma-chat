@@ -6,6 +6,7 @@ import { Lounge } from './components/Lounge.js';
 import { ExtraGameView } from './components/games/ExtraGames.js';
 import { useTheme } from './hooks/useTheme.js';
 import { useReduceEffects } from './hooks/useReduceEffects.js';
+import { useQuality } from './lib/quality.js';
 import { useGlassSheen } from './hooks/useGlassSheen.js';
 import { useConnectionSequence } from './hooks/useConnectionSequence.js';
 import { AmbientBackground } from './background/AmbientBackground.js';
@@ -34,7 +35,9 @@ const BACKEND_URL = typeof window !== 'undefined' && window.location.port === '5
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const { reduceEffects, toggleReduceEffects } = useReduceEffects();
-  useGlassSheen(reduceEffects);
+  const { preference: qualityPreference, setPreference: setQualityPreference, config: qualityConfig } = useQuality();
+  const effectiveReduceEffects = reduceEffects || !qualityConfig.enable3DGames;
+  useGlassSheen(effectiveReduceEffects);
   const {
     phase: seqPhase,
     enterQueue: seqEnterQueue,
@@ -615,8 +618,8 @@ export default function App() {
 
   // 3. Clean Messenger Lounge (Glass over AmbientBackground, Zero WebGL during active chat)
   return (
-    <MotionConfig reducedMotion={reduceEffects ? 'always' : 'user'}>
-      <AmbientBackground theme={theme} reduceEffects={reduceEffects} />
+    <MotionConfig reducedMotion={effectiveReduceEffects ? 'always' : 'user'}>
+      <AmbientBackground theme={theme} reduceEffects={effectiveReduceEffects || qualityConfig.resolved === 'off'} />
       <Lounge
         socketId={socketId}
         session={session}
@@ -629,8 +632,10 @@ export default function App() {
         moderationWarning={moderationWarning}
         cooldownSeconds={cooldownSeconds}
         isMuted={isMuted}
-        reduceEffects={reduceEffects}
+        reduceEffects={effectiveReduceEffects}
         onToggleReduceEffects={toggleReduceEffects}
+        qualityPreference={qualityPreference}
+        onChangeQuality={setQualityPreference}
         theme={theme}
         activeGame={activeGame}
         connect4State={connect4State}

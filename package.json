@@ -12,7 +12,8 @@
     "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
     "test:moderation": "npm --prefix server run build && node server/dist/moderation.test.js",
     "test:integration": "npm --prefix server run build && node server/dist/integration.test.js",
-    "test": "npm run test:moderation && npm run test:integration"
+    "test:client": "npx --prefix server tsx client/src/lib/client.test.ts",
+    "test": "npm run test:moderation && npm run test:integration && npm run test:client"
   },
   "keywords": [
     "campus-chat",

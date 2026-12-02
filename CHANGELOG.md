@@ -26,3 +26,18 @@
 
 ## v2.0.0 (Earlier)
 - Implemented 5-layer moderation pipeline, Clean Messenger UI primitives, and 8 new server-authoritative mini-games.
+
+
+### Phase 7: Glass Design Language & Animated Emoji Background
+- Added glassmorphism CSS tokens/utilities (`.glass`, `.glass-strong`, `.glass-pill`, `.glass-grain`, `.glass-sheen`, `@supports` fallback, `.reduce-effects`), `useGlassSheen`, and `<AmbientBackground />` with offscreen-sprite Canvas 2D falling emoji rain, FPS auto-scaling, and IST weights.
+- Added server-side emoji sequence & bait moderation (`server/src/moderation/emoji.ts`, `lexicon/emoji.json`) with unit tests.
+
+### Phase 8: Glass Conversation Window
+- Redesigned `Lounge.tsx` around a centered `max-w-[960px]` `.glass-strong` chat card with glowing partner avatar ring, mini Idukki link arc, memoized `MessageRow` (grouped bubbles, delivery acks, 2.2x emoji-only, synced Socket.IO reactions `👍 😂 🔥 🎉 🙌`), `ChatThread` (>300 windowing, icebreaker chips, scroll pill), and `ChatComposer` (auto-grow, searchable emoji picker, `visualViewport` support).
+
+### Phase 9: 3D Mini-Games & Soundboard
+- Built ONE shared lazy-loaded R3F `<Canvas>` (`client/src/games3d/GameStage.tsx`, `LazyGameStage.tsx`), `Confetti3D`, `gameJuice.ts`, pure state adapters (`adapters.ts`), all 10 3D game scenes + 3D coin flip, and 3D-tilting glass `Soundboard` pads with 4s radial cooldown.
+
+### Phase 10: Adaptive Quality Manager, Tests & Docs
+- Added `client/src/lib/quality.ts` (`auto`/`high`/`medium`/`low`/`off` persisted in `localStorage`) and top-bar quality selector in `Lounge.tsx`.
+- Added `client/src/lib/client.test.ts` (`npm run test:client`), `docs/QA.md`, and updated `README.md` / `CHANGELOG.md`.
