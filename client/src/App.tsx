@@ -29,6 +29,17 @@ export default function App() {
 
   // Auth & Session State
   const [session, setSession] = useState<UserSession | null>(null);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const apiUrl = BACKEND_URL ? `${BACKEND_URL}/api/health` : '/api/health';
+    fetch(apiUrl)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.turnstileSiteKey) setTurnstileSiteKey(d.turnstileSiteKey);
+      })
+      .catch(() => {});
+  }, []);
 
   // Presence & Queue State
   const [inQueue, setInQueue] = useState(false);
@@ -62,6 +73,7 @@ export default function App() {
     if (!session) return;
 
     const socket = io(BACKEND_URL, {
+      withCredentials: true,
       auth: {
         sessionToken: session.sessionToken
       },
@@ -70,7 +82,7 @@ export default function App() {
     socketRef.current = socket;
 
     socket.on('connect_error', (err) => {
-      if (err.message === 'AUTH_REQUIRED' || err.message === 'INVALID_SESSION') {
+      if (err.message === 'AUTH_REQUIRED' || err.message === 'INVALID_SESSION' || err.message === 'BANNED') {
         setSession(null);
       }
     });
@@ -441,7 +453,7 @@ export default function App() {
   if (!session) {
     return (
       <LandingEntrance
-        allowedDomain="gecidukki.ac.in"
+        turnstileSiteKey={turnstileSiteKey}
         theme={theme}
         onToggleTheme={toggleTheme}
         onAuthenticated={(newSession) => setSession(newSession)}

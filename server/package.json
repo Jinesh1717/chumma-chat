@@ -1,8 +1,8 @@
 {
-  "name": "campus-chat-server",
-  "version": "1.0.0",
+  "name": "chumma-chat-server",
+  "version": "2.1.0",
   "type": "module",
-  "description": "Real-time anonymous campus-only matchmaking & chat server",
+  "description": "Chumma Chat — Real-time anonymous matchmaking, moderation, and mini-game server",
   "main": "dist/server.js",
   "scripts": {
     "build": "tsc && node -e \"const fs=require('fs'),p=require('path');const src='src/moderation/lexicon',dst='dist/moderation/lexicon';fs.mkdirSync(dst,{recursive:true});for(const f of fs.readdirSync(src))if(f.endsWith('.json'))fs.copyFileSync(p.join(src,f),p.join(dst,f));\"",
@@ -11,21 +11,21 @@
     "dev": "tsx watch src/server.ts"
   },
   "dependencies": {
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
-    "nodemailer": "^10.6.2",
     "socket.io": "^4.8.1",
     "uuid": "^11.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.13.4",
-    "@types/nodemailer": "^8.0.2",
     "@types/uuid": "^10.0.0",
     "socket.io-client": "^4.8.4",
     "tsx": "^4.19.3",

@@ -1,7 +1,7 @@
 {
-  "name": "campus-lounge",
-  "version": "2.0.0",
-  "description": "Anonymous, campus-only real-time chat and mini-game lounge for verified college students",
+  "name": "chumma-chat",
+  "version": "2.1.0",
+  "description": "Chumma Chat — Just chat. Real-time anonymous chat and mini-games.",
   "scripts": {
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",

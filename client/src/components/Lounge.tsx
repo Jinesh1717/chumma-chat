@@ -318,7 +318,7 @@ export const Lounge: React.FC<LoungeProps> = ({
                 {session.pseudonym}
               </span>
               <Badge variant="accent" className="hidden sm:inline-flex">
-                @{session.allowedDomain}
+                Chumma Chat
               </Badge>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -424,7 +424,7 @@ export const Lounge: React.FC<LoungeProps> = ({
                   Finding someone...
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Matching you with a verified student from your campus.
+                  Finding someone to chat with...
                 </p>
               </div>
               <div className="space-y-2 pt-2">
@@ -476,7 +476,6 @@ export const Lounge: React.FC<LoungeProps> = ({
                       <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
                         {matchData.partnerPseudonym}
                       </span>
-                      <Badge variant="success">Verified</Badge>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400">Anonymous peer</p>
                   </div>
@@ -746,7 +745,7 @@ export const Lounge: React.FC<LoungeProps> = ({
           <div>
             <h3 className="font-semibold text-slate-900 dark:text-white mb-1">What we store</h3>
             <p>
-              Raw email addresses are never stored or logged after OTP verification. We store only a salted cryptographic hash (<code>emailHash</code>) in memory to enforce bans and prevent repeat abuse.
+              No accounts, no emails. We store only a random device ID cookie and a salted hash of your IP address in memory to enforce rate limits and bans.
             </p>
           </div>
           <div>

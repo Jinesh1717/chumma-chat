@@ -1,9 +1,14 @@
 export interface UserSession {
   sessionToken: string;
+  deviceId: string;
+  pinSeed: number;
   pseudonym: string;
   avatarColor: string;
   avatarEmoji?: string;
-  allowedDomain: string;
+}
+
+export interface PresencePin {
+  seed: number;
 }
 
 export interface ChatMessage {
@@ -38,9 +43,11 @@ export interface MatchData {
   partnerColor: string;
   partnerEmoji?: string;
   partnerZone?: string;
+  partnerSeed?: number;
   myPseudonym: string;
   myColor: string;
   myEmoji?: string;
+  mySeed?: number;
 }
 
 export type GameType =

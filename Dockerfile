@@ -17,10 +17,13 @@ RUN npm --prefix server run build
 RUN npm --prefix client run build
 
 FROM node:20-alpine AS runner
+LABEL org.opencontainers.image.title="Chumma Chat"
+LABEL org.opencontainers.image.description="Chumma Chat — Just chat. Real-time anonymous chat and mini-games."
+
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=4000
-ENV ALLOWED_DOMAIN=gecidukki.ac.in
+ENV MAX_SOCKETS_PER_IP=3
 ENV MODERATION_LLM_ENABLED=false
 
 COPY --from=builder /app/package.json ./

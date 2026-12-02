@@ -1,7 +1,7 @@
 import assert from 'assert';
 import { io as ioClient, Socket } from 'socket.io-client';
 import { createCampusServer } from './server.js';
-import { _clearAuthStoresForTest } from './auth.js';
+import { _clearSessionStoresForTest } from './session.js';
 import { banStore } from './bans.js';
 
 function onceEvent<T = any>(socket: Socket, event: string, timeoutMs = 4000): Promise<T> {
@@ -18,8 +18,9 @@ async function runIntegrationTests() {
   process.env.ADMIN_TOKEN = 'test-admin-secret-token-123';
   process.env.SERVER_SECRET = 'test-server-secret-key-at-least-16-chars';
   process.env.NODE_ENV = 'development';
+  process.env.MAX_SOCKETS_PER_IP = '4';
 
-  const { server } = createCampusServer();
+  const { server, matchmaker } = createCampusServer();
   await new Promise<void>((resolve) => server.listen(0, resolve));
   const address = server.address() as { port: number };
   const baseUrl = `http://localhost:${address.port}`;
@@ -28,72 +29,42 @@ async function runIntegrationTests() {
     console.log('1. Testing Health & Admin Auth...');
     const healthRes = await fetch(`${baseUrl}/api/health`);
     assert.strictEqual(healthRes.status, 200);
+    const healthJson = (await healthRes.json()) as { product: string };
+    assert.strictEqual(healthJson.product, 'Chumma Chat');
 
     const unauthAdmin = await fetch(`${baseUrl}/api/admin/reports`);
-    assert.strictEqual(unauthAdmin.status, 401, 'Admin reports must reject missing token');
+    assert.strictEqual(unauthAdmin.status, 401);
 
     const badAdmin = await fetch(`${baseUrl}/api/admin/reports`, {
       headers: { 'x-admin-token': 'wrong-token' },
     });
-    assert.strictEqual(badAdmin.status, 401, 'Admin reports must reject wrong token');
+    assert.strictEqual(badAdmin.status, 401);
 
     const okAdmin = await fetch(`${baseUrl}/api/admin/reports`, {
       headers: { 'x-admin-token': process.env.ADMIN_TOKEN },
     });
     assert.strictEqual(okAdmin.status, 200);
 
-    console.log('2. Testing OTP Flow & Domain Restriction...');
-    const badDomainRes = await fetch(`${baseUrl}/api/auth/request-otp`, {
+    console.log('2. Testing Anonymous Session Creation (Turnstile dev bypass)...');
+    const ses1Res = await fetch(`${baseUrl}/api/session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'outsider@gmail.com' }),
+      body: JSON.stringify({ nickname: 'QuietBanyan', avatar: '🦉' }),
     });
-    assert.strictEqual(badDomainRes.status, 403);
+    assert.strictEqual(ses1Res.status, 200);
+    const setCookies = ses1Res.headers.get('set-cookie') || '';
+    assert.ok(setCookies.includes('chumma_device='), 'Should set chumma_device httpOnly cookie');
+    assert.ok(setCookies.includes('chumma_session='), 'Should set chumma_session httpOnly cookie');
+    const ses1 = (await ses1Res.json()) as { data: { sessionToken: string; deviceId: string; pinSeed: number } };
+    assert.ok(ses1.data.sessionToken);
+    assert.ok(ses1.data.pinSeed > 0);
 
-    // Capture console.log briefly to read dev OTP
-    let capturedOtp = '';
-    const origLog = console.log;
-    console.log = (...args: any[]) => {
-      const line = args.join(' ');
-      const m = line.match(/code=(\d{6})/);
-      if (m) capturedOtp = m[1];
-      origLog(...args);
-    };
-
-    const otpReq = await fetch(`${baseUrl}/api/auth/request-otp`, {
+    const ses2Res = await fetch(`${baseUrl}/api/session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'alice.cs@gecidukki.ac.in' }),
+      body: JSON.stringify({ nickname: 'CanteenCrew', avatar: '🐱' }),
     });
-    console.log = origLog;
-    assert.strictEqual(otpReq.status, 200);
-    assert.match(capturedOtp, /^\d{6}$/, 'Dev OTP should be logged');
-
-    // Wrong OTP attempt
-    const wrongOtp = await fetch(`${baseUrl}/api/auth/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'alice.cs@gecidukki.ac.in', code: '000000' }),
-    });
-    assert.strictEqual(wrongOtp.status, 401);
-
-    // Valid OTP
-    const validOtp = await fetch(`${baseUrl}/api/auth/verify-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'alice.cs@gecidukki.ac.in', code: capturedOtp }),
-    });
-    assert.strictEqual(validOtp.status, 200);
-    const aliceAuth = (await validOtp.json()) as { data: { sessionToken: string } };
-    assert.ok(aliceAuth.data.sessionToken);
-
-    // Second user via dev-verify
-    const bobRes = await fetch(`${baseUrl}/api/auth/dev-verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'bob.ec@gecidukki.ac.in' }),
-    });
-    const bobAuth = (await bobRes.json()) as { data: { sessionToken: string } };
+    const ses2 = (await ses2Res.json()) as { data: { sessionToken: string; deviceId: string } };
 
     console.log('3. Testing Socket Handshake Auth...');
     const unauthSocket = ioClient(baseUrl, { transports: ['websocket'] });
@@ -102,11 +73,11 @@ async function runIntegrationTests() {
     unauthSocket.close();
 
     const s1 = ioClient(baseUrl, {
-      auth: { sessionToken: aliceAuth.data.sessionToken },
+      auth: { sessionToken: ses1.data.sessionToken },
       transports: ['websocket'],
     });
     const s2 = ioClient(baseUrl, {
-      auth: { sessionToken: bobAuth.data.sessionToken },
+      auth: { sessionToken: ses2.data.sessionToken },
       transports: ['websocket'],
     });
     await Promise.all([onceEvent(s1, 'auth-success'), onceEvent(s2, 'auth-success')]);
@@ -119,9 +90,9 @@ async function runIntegrationTests() {
     await Promise.all([matchP1, matchP2]);
 
     const recvP2 = onceEvent<{ text: string }>(s2, 'message-received');
-    s1.emit('message-send', { text: 'Hello from campus library!' });
+    s1.emit('message-send', { text: 'Chumma chatting from Idukki!' });
     const msg2 = await recvP2;
-    assert.strictEqual(msg2.text, 'Hello from campus library!');
+    assert.strictEqual(msg2.text, 'Chumma chatting from Idukki!');
 
     console.log('5. Testing Strike Ladder (3 mild -> 30s cooldown)...');
     for (let i = 1; i <= 3; i++) {
@@ -144,13 +115,11 @@ async function runIntegrationTests() {
     s2.emit('accept_game', { gameType: 'tictactoe' });
     await Promise.all([startedP, initTttP]);
 
-    // s1 is challenger (player1), so s1 moves first
     const stateP = onceEvent<{ gameType: string; state: { board: any[] } }>(s2, 'game_state_update');
     s1.emit('game_action', { gameType: 'tictactoe', payload: { index: 0 } });
     const tttState = await stateP;
     assert.strictEqual(tttState.state.board[0], 'X');
 
-    // RPS happy path
     const rpsStart = onceEvent(s1, 'game_started');
     const rpsInit = onceEvent(s1, 'game_state_update');
     s1.emit('challenge_game', { gameType: 'rps' });
@@ -177,15 +146,30 @@ async function runIntegrationTests() {
     });
     const reportsData = (await reportsRes.json()) as { reports: Array<{ recentMessages: any[] }> };
     assert.ok(reportsData.reports.length >= 1);
-    assert.ok(reportsData.reports[0].recentMessages.length >= 1, 'Report should attach recent messages');
+    assert.ok(reportsData.reports[0].recentMessages.length >= 1);
 
+    console.log('8. Testing Shadow-Ban Isolation...');
     s1.close();
     s2.close();
+    await new Promise((r) => setTimeout(r, 100));
+    matchmaker.setShadowBan(ses1.data.deviceId, true);
+    const s1Re = ioClient(baseUrl, { auth: { sessionToken: ses1.data.sessionToken }, transports: ['websocket'] });
+    const s2Re = ioClient(baseUrl, { auth: { sessionToken: ses2.data.sessionToken }, transports: ['websocket'] });
+    await Promise.all([onceEvent(s1Re, 'auth-success'), onceEvent(s2Re, 'auth-success')]);
+    let matchedShadow = false;
+    s1Re.on('matched', () => { matchedShadow = true; });
+    s1Re.emit('join-queue');
+    s2Re.emit('join-queue');
+    await new Promise((r) => setTimeout(r, 250));
+    assert.strictEqual(matchedShadow, false, 'Shadow-banned device must not match with normal device');
+
+    s1Re.close();
+    s2Re.close();
     console.log('✅ All integration tests passed!');
   } finally {
-    _clearAuthStoresForTest();
+    _clearSessionStoresForTest();
     for (const b of banStore.listBans()) {
-      banStore.removeBan(b.emailHash);
+      banStore.expire(b.key);
     }
     server.close();
   }

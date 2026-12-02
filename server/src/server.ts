@@ -7,16 +7,18 @@ import { fileURLToPath } from 'url';
 import { Server, Socket } from 'socket.io';
 import cors from 'cors';
 import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { v4 as uuidv4 } from 'uuid';
 import {
-  ALLOWED_DOMAIN,
-  requestOtp,
-  verifyOtp,
-  issueDevSession,
+  createAnonymousSession,
   getIssuedSession,
-} from './auth.js';
+  getServerSecret,
+  hashIdentifier,
+} from './session.js';
+import { banStore } from './bans.js';
 import { sanitizeText, moderateMessage, moderateMessageWithContext } from './moderation.js';
 import { Matchmaker } from './matchmaker.js';
 import { GameEngine } from './socketGameHandlers.js';
@@ -42,6 +44,7 @@ dotenv.config();
 
 const PORT = Number(process.env.PORT || 4000);
 const IS_PROD = process.env.NODE_ENV === 'production';
+const MAX_SOCKETS_PER_IP = Number(process.env.MAX_SOCKETS_PER_IP || 3);
 
 function getAllowedOrigins(): string[] {
   const raw = process.env.CLIENT_ORIGIN;
@@ -54,25 +57,81 @@ function getAllowedOrigins(): string[] {
   return ['http://localhost:5173', 'http://localhost:4000'];
 }
 
+function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = decodeURIComponent(part.slice(idx + 1).trim());
+    out[k] = v;
+  }
+  return out;
+}
+
+function signCookiePayload(payload: string): string {
+  const sig = crypto.createHmac('sha256', getServerSecret()).update(payload).digest('hex');
+  return `${payload}.${sig}`;
+}
+
+function verifySignedCookie(signed: string | undefined): string | null {
+  if (!signed) return null;
+  const idx = signed.lastIndexOf('.');
+  if (idx === -1) return null;
+  const payload = signed.slice(0, idx);
+  const sig = signed.slice(idx + 1);
+  const expected = crypto.createHmac('sha256', getServerSecret()).update(payload).digest('hex');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return payload;
+}
+
+async function verifyTurnstile(token: string | undefined, remoteIp: string): Promise<boolean> {
+  const secret = process.env.TURNSTILE_SECRET;
+  if (!IS_PROD || !secret) {
+    if (!secret && IS_PROD) {
+      console.warn('[turnstile] TURNSTILE_SECRET not set in production; skipping check.');
+    }
+    return true;
+  }
+  if (!token) return false;
+
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        secret,
+        response: token,
+        remoteip: remoteIp,
+      }),
+    });
+    const data = (await res.json()) as { success?: boolean };
+    return Boolean(data.success);
+  } catch {
+    return false;
+  }
+}
+
 export function createCampusServer() {
+  const MAX_SOCKETS_PER_IP = Number(process.env.MAX_SOCKETS_PER_IP || 3);
   const app = express();
   const server = http.createServer(app);
 
   // Trust proxy for Render / reverse proxies
   app.set('trust proxy', 1);
 
-  // Security headers
   app.use(
     helmet({
-      contentSecurityPolicy: false, // Allow Vite / Web Audio / inline styles as needed
+      contentSecurityPolicy: false,
     })
   );
 
-  // Strict CORS allowlist
   const allowedOrigins = getAllowedOrigins();
   const corsOptions: cors.CorsOptions = {
     origin: (origin, callback) => {
-      // Allow same-origin / non-browser requests (no Origin header)
       if (!origin) return callback(null, true);
       if (allowedOrigins.includes(origin)) {
         return callback(null, true);
@@ -84,6 +143,7 @@ export function createCampusServer() {
   };
 
   app.use(cors(corsOptions));
+  app.use(cookieParser());
   app.use(express.json({ limit: '16kb' }));
 
   const io = new Server(server, {
@@ -93,23 +153,19 @@ export function createCampusServer() {
   const matchmaker = new Matchmaker(io);
   const gameEngine = new GameEngine(io, matchmaker);
   const socketRateLimiter = new SocketRateLimiter();
+  const socketsPerIp = new Map<string, number>();
 
   // ==========================================
   // RATE LIMITERS (REST)
   // ==========================================
-  const otpRequestLimiter = rateLimit({
-    windowMs: 10 * 60 * 1000,
-    max: 10,
+  const globalApiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 120,
     standardHeaders: true,
     legacyHeaders: false,
-    message: {
-      success: false,
-      error: 'RATE_LIMITED',
-      message: 'Too many OTP requests from this IP. Please try again later.',
-    },
   });
 
-  const otpVerifyLimiter = rateLimit({
+  const sessionLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,
     max: 20,
     standardHeaders: true,
@@ -117,9 +173,11 @@ export function createCampusServer() {
     message: {
       success: false,
       error: 'RATE_LIMITED',
-      message: 'Too many verification attempts from this IP. Please try again later.',
+      message: 'Too many session requests. Please wait a few minutes.',
     },
   });
+
+  app.use('/api', globalApiLimiter);
 
   // ==========================================
   // REST ENDPOINTS
@@ -127,98 +185,102 @@ export function createCampusServer() {
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
       status: 'ok',
-      allowedDomain: ALLOWED_DOMAIN,
+      product: 'Chumma Chat',
+      turnstileSiteKey: process.env.TURNSTILE_SITE_KEY || null,
       stats: matchmaker.getStats(),
+      pins: matchmaker.getPresencePins(),
       timestamp: Date.now(),
     });
   });
 
-  const requestOtpBodySchema = z.object({
-    email: z.string().email().max(254),
+  const createSessionSchema = z.object({
+    nickname: z.string().max(24).optional(),
+    avatar: z.string().max(8).optional(),
+    avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+    turnstileToken: z.string().max(4096).optional(),
+    deviceId: z.string().uuid().optional(),
   });
 
-  app.post('/api/auth/request-otp', otpRequestLimiter, async (req: Request, res: Response) => {
-    const parsed = requestOtpBodySchema.safeParse(req.body);
+  app.post('/api/session', sessionLimiter, async (req: Request, res: Response) => {
+    const parsed = createSessionSchema.safeParse(req.body || {});
     if (!parsed.success) {
       return res.status(400).json({
         success: false,
         error: 'INVALID_INPUT',
-        message: 'A valid email address is required.',
+        message: 'Invalid session parameters.',
       });
     }
 
-    try {
-      const result = await requestOtp(parsed.data.email);
-      return res.status(result.status).json({
-        success: result.ok,
-        error: result.error,
-        message: result.message,
-      });
-    } catch {
-      return res.status(500).json({
+    const rawIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const ipHash = hashIdentifier(rawIp);
+
+    // Note: without login, deviceId/IP bans are evadable friction only.
+    const cookieDevice = verifySignedCookie(req.cookies?.chumma_device);
+    const deviceId = cookieDevice || parsed.data.deviceId || uuidv4();
+
+    const deviceBan = banStore.get(deviceId);
+    const ipBan = banStore.get(ipHash);
+    const activeBan = deviceBan || ipBan;
+    if (activeBan) {
+      return res.status(403).json({
         success: false,
-        error: 'OTP_DELIVERY_FAILED',
-        message: 'Failed to send verification code. Please try again later.',
+        error: 'BANNED',
+        message: activeBan.expiresAt
+          ? `Access suspended until ${new Date(activeBan.expiresAt).toLocaleString()}. Reason: ${activeBan.reason}`
+          : `Access permanently suspended. Reason: ${activeBan.reason}`,
       });
     }
-  });
 
-  const verifyOtpBodySchema = z.object({
-    email: z.string().email().max(254),
-    code: z.string().regex(/^\d{6}$/),
-  });
-
-  app.post('/api/auth/verify-otp', otpVerifyLimiter, (req: Request, res: Response) => {
-    const parsed = verifyOtpBodySchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({
+    const turnstileOk = await verifyTurnstile(parsed.data.turnstileToken, rawIp);
+    if (!turnstileOk) {
+      return res.status(403).json({
         success: false,
-        error: 'INVALID_INPUT',
-        message: 'Valid email and 6-digit verification code are required.',
+        error: 'TURNSTILE_FAILED',
+        message: 'Human verification failed. Please try again.',
       });
     }
 
-    const result = verifyOtp(parsed.data.email, parsed.data.code);
-    if (!result.ok) {
-      return res.status(result.status).json({
-        success: false,
-        error: result.error,
-        message: result.message,
-      });
+    let cleanNickname: string | undefined;
+    if (parsed.data.nickname) {
+      const sanitized = sanitizeText(parsed.data.nickname).slice(0, 24);
+      if (sanitized && moderateMessage(sanitized).allowed) {
+        cleanNickname = sanitized;
+      }
     }
+
+    const issued = createAnonymousSession({
+      deviceId,
+      pseudonym: cleanNickname,
+      avatarColor: parsed.data.avatarColor,
+      avatarEmoji: parsed.data.avatar,
+    });
+
+    res.cookie('chumma_device', signCookiePayload(deviceId), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: IS_PROD,
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+
+    res.cookie('chumma_session', signCookiePayload(issued.sessionToken), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: IS_PROD,
+      maxAge: 24 * 60 * 60 * 1000,
+    });
 
     return res.json({
       success: true,
-      data: result.data,
+      data: {
+        sessionToken: issued.sessionToken,
+        deviceId,
+        pseudonym: issued.pseudonym,
+        avatarColor: issued.avatarColor,
+        avatarEmoji: issued.avatarEmoji,
+        pinSeed: issued.pinSeed,
+      },
     });
   });
-
-  // Dev-only quick login (strictly disabled in production)
-  if (!IS_PROD) {
-    app.post('/api/auth/dev-verify', (req: Request, res: Response) => {
-      const parsed = requestOtpBodySchema.safeParse(req.body);
-      if (!parsed.success) {
-        return res.status(400).json({
-          success: false,
-          message: 'Valid email is required.',
-        });
-      }
-
-      const result = issueDevSession(parsed.data.email);
-      if (!result.ok) {
-        return res.status(result.status).json({
-          success: false,
-          error: result.error,
-          message: result.message,
-        });
-      }
-
-      return res.json({
-        success: true,
-        data: result.data,
-      });
-    });
-  }
 
   // Constant-time Admin Token Middleware
   function requireAdminToken(req: Request, res: Response, next: NextFunction) {
@@ -254,11 +316,18 @@ export function createCampusServer() {
   });
 
   // ==========================================
-  // SOCKET.IO AUTHENTICATION MIDDLEWARE
+  // SOCKET.IO AUTHENTICATION & IP LIMIT
   // ==========================================
   io.use((socket, next) => {
-    const token = socket.handshake.auth?.sessionToken;
-    if (!token || typeof token !== 'string') {
+    const cookies = parseCookieHeader(socket.handshake.headers.cookie);
+    const cookieToken = verifySignedCookie(cookies.chumma_session);
+    const authToken =
+      typeof socket.handshake.auth?.sessionToken === 'string'
+        ? socket.handshake.auth.sessionToken
+        : undefined;
+
+    const token = cookieToken || authToken;
+    if (!token) {
       return next(new Error('AUTH_REQUIRED'));
     }
 
@@ -267,7 +336,21 @@ export function createCampusServer() {
       return next(new Error('INVALID_SESSION'));
     }
 
+    const rawIp = socket.handshake.address || 'unknown';
+    const ipHash = hashIdentifier(rawIp);
+
+    if (banStore.get(issued.deviceId) || banStore.get(ipHash)) {
+      return next(new Error('BANNED'));
+    }
+
+    const currentSockets = socketsPerIp.get(ipHash) || 0;
+    if (currentSockets >= MAX_SOCKETS_PER_IP) {
+      return next(new Error('TOO_MANY_CONNECTIONS'));
+    }
+
+    socketsPerIp.set(ipHash, currentSockets + 1);
     socket.data.issuedSession = issued;
+    socket.data.ipHash = ipHash;
     next();
   });
 
@@ -310,24 +393,26 @@ export function createCampusServer() {
 
   io.on('connection', (socket: Socket) => {
     const issued = socket.data.issuedSession as NonNullable<ReturnType<typeof getIssuedSession>>;
+    const ipHash = socket.data.ipHash as string;
 
-    // Register authenticated session immediately on connection
     matchmaker.registerSession(
       socket.id,
       issued.sessionToken,
-      issued.emailHash,
+      issued.deviceId,
+      ipHash,
+      issued.pinSeed,
       issued.pseudonym,
       issued.avatarColor,
-      undefined,
-      'Campus Lounge'
+      issued.avatarEmoji,
+      'Chumma Lounge'
     );
 
     socket.emit('auth-success', {
       socketId: socket.id,
       stats: matchmaker.getStats(),
+      pins: matchmaker.getPresencePins(),
     });
 
-    // Optional profile customization (pseudonym/avatar chosen on landing step 2)
     socket.on('auth', (payload: unknown) => {
       const res = validateAndRateLimit(socket, 'auth', updateProfileSchema, payload, {
         max: 5,
@@ -350,10 +435,10 @@ export function createCampusServer() {
       socket.emit('auth-success', {
         socketId: socket.id,
         stats: matchmaker.getStats(),
+        pins: matchmaker.getPresencePins(),
       });
     });
 
-    // Matchmaking Queue
     socket.on('join-queue', (payload?: unknown) => {
       const res = validateAndRateLimit(socket, 'join-queue', joinQueueSchema, payload, {
         max: 6,
@@ -395,11 +480,10 @@ export function createCampusServer() {
       const modResult = await moderateMessageWithContext(
         cleanText,
         session.currentRoomId,
-        session.emailHash
+        session.deviceId
       );
 
       if (!modResult.allowed) {
-        // Explicit / solicitation / minor-related -> immediate chat termination + 24h or permanent ban
         if (
           modResult.severity >= 3 ||
           modResult.involvesMinors ||
@@ -417,7 +501,6 @@ export function createCampusServer() {
           return;
         }
 
-        // Mild / repeat -> warning + strike ladder (30s then 10 min)
         const infraction = matchmaker.registerInfraction(socket.id);
         socket.emit('moderation-warning', {
           message:
@@ -452,7 +535,6 @@ export function createCampusServer() {
       });
     });
 
-    // Typing indicator
     socket.on('typing', (payload: unknown) => {
       const res = validateAndRateLimit(socket, 'typing', typingSchema, payload, {
         max: 15,
@@ -469,7 +551,6 @@ export function createCampusServer() {
       }
     });
 
-    // Skip Partner
     socket.on('skip-partner', () => {
       if (!socketRateLimiter.allow(socket.id, 'skip-partner', 5, 10_000)) return;
       const session = matchmaker.getSession(socket.id);
@@ -477,7 +558,6 @@ export function createCampusServer() {
       matchmaker.skipPartner(socket.id);
     });
 
-    // Report & Block
     socket.on('report-block', (payload?: unknown) => {
       const res = validateAndRateLimit(socket, 'report-block', reportBlockSchema, payload, {
         max: 5,
@@ -490,21 +570,18 @@ export function createCampusServer() {
       matchmaker.reportAndBlock(socket.id, res.data?.reason || 'Inappropriate behavior');
     });
 
-    // Leave Chat
     socket.on('leave-chat', () => {
       const session = matchmaker.getSession(socket.id);
       if (session?.currentRoomId) gameEngine.cleanupRoom(session.currentRoomId);
       matchmaker.leaveRoom(socket.id, 'Your partner left. This chat has ended.');
     });
 
-    // "I'm uncomfortable" — ends chat immediately without penalty
     socket.on('uncomfortable_leave', () => {
       const session = matchmaker.getSession(socket.id);
       if (session?.currentRoomId) gameEngine.cleanupRoom(session.currentRoomId);
       matchmaker.leaveRoom(socket.id, 'Your partner left. This chat has ended.');
     });
 
-    // Mini-games & Soundboard
     socket.on('challenge_game', (payload: unknown) => {
       const res = validateAndRateLimit(socket, 'challenge_game', challengeGameSchema, payload, {
         max: 5,
@@ -612,6 +689,10 @@ export function createCampusServer() {
     });
 
     socket.on('disconnect', () => {
+      const count = socketsPerIp.get(ipHash) || 1;
+      if (count <= 1) socketsPerIp.delete(ipHash);
+      else socketsPerIp.set(ipHash, count - 1);
+
       const session = matchmaker.getSession(socket.id);
       if (session?.currentRoomId) gameEngine.cleanupRoom(session.currentRoomId);
       socketRateLimiter.clearSocket(socket.id);
@@ -637,7 +718,6 @@ export function createCampusServer() {
   return { app, server, io, matchmaker, gameEngine };
 }
 
-// Start server when run directly
 const isMainModule =
   process.argv[1] &&
   path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
@@ -646,8 +726,7 @@ if (isMainModule) {
   const { server } = createCampusServer();
   server.listen(PORT, () => {
     console.log(`=======================================================`);
-    console.log(`Campus Lounge Server running on port ${PORT}`);
-    console.log(`Institutional Domain Restriction: @${ALLOWED_DOMAIN}`);
+    console.log(`Chumma Chat Server running on port ${PORT}`);
     console.log(`Environment: ${IS_PROD ? 'production' : 'development'}`);
     console.log(`=======================================================`);
   });

@@ -1,15 +1,9 @@
-export interface AuthenticatedUser {
-  id: string; // Internal unique hash/id (NEVER exposed to peers)
-  email: string; // Real institutional email (NEVER exposed to frontend/peers)
-  domain: string;
-  isVerified: boolean;
-  avatarColor: string;
-}
-
 export interface UserSession {
   socketId: string;
   sessionToken: string;
-  emailHash: string;
+  deviceId: string;
+  ipHash: string;
+  pinSeed: number;
   pseudonym: string;
   avatarColor: string;
   avatarEmoji?: string;
@@ -20,6 +14,7 @@ export interface UserSession {
   infractionCount: number;
   invalidPayloadCount: number;
   cooldownUntil: number | null;
+  shadowBanned: boolean;
   blockedUserIds: Set<string>; // Persistent across session: will not pair again
   createdAt: number;
 }

@@ -1,7 +1,7 @@
 export type BanSeverity = 'temp' | 'permanent';
 
 export interface BanRecord {
-  emailHash: string;
+  key: string; // deviceId or ipHash (never raw IP or PII)
   reason: string;
   severity: BanSeverity;
   createdAt: number;
@@ -9,41 +9,41 @@ export interface BanRecord {
 }
 
 export interface BanStore {
-  getBan(emailHash: string): BanRecord | null;
-  setBan(record: BanRecord): void;
-  removeBan(emailHash: string): void;
+  get(key: string): BanRecord | null;
+  set(record: BanRecord): void;
+  expire(key: string): void;
   listBans(): BanRecord[];
 }
 
 export class InMemoryBanStore implements BanStore {
   private bans: Map<string, BanRecord> = new Map();
 
-  public getBan(emailHash: string): BanRecord | null {
-    const record = this.bans.get(emailHash);
+  public get(key: string): BanRecord | null {
+    const record = this.bans.get(key);
     if (!record) return null;
 
     if (record.expiresAt !== null && Date.now() >= record.expiresAt) {
-      this.bans.delete(emailHash);
+      this.bans.delete(key);
       return null;
     }
 
     return record;
   }
 
-  public setBan(record: BanRecord): void {
-    this.bans.set(record.emailHash, record);
+  public set(record: BanRecord): void {
+    this.bans.set(record.key, record);
   }
 
-  public removeBan(emailHash: string): void {
-    this.bans.delete(emailHash);
+  public expire(key: string): void {
+    this.bans.delete(key);
   }
 
   public listBans(): BanRecord[] {
     const now = Date.now();
     const active: BanRecord[] = [];
-    for (const [key, record] of this.bans.entries()) {
+    for (const [k, record] of this.bans.entries()) {
       if (record.expiresAt !== null && now >= record.expiresAt) {
-        this.bans.delete(key);
+        this.bans.delete(k);
       } else {
         active.push(record);
       }

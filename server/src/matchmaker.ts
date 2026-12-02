@@ -1,7 +1,7 @@
 import { Server } from 'socket.io';
 import { v4 as uuidv4 } from 'uuid';
 import { UserSession, QueueStatus, ChatMessage } from './types.js';
-import { generatePseudonym } from './auth.js';
+import { generatePseudonym } from './session.js';
 import { banStore } from './bans.js';
 import { contextTracker } from './moderation/context.js';
 
@@ -24,12 +24,13 @@ export interface ModeratorReport {
 export class Matchmaker {
   private io: Server;
   private sessions: Map<string, UserSession> = new Map(); // socketId -> UserSession
-  private tokenToBlockedPairs: Map<string, Set<string>> = new Map(); // emailHash -> Set of blocked emailHashes
+  private tokenToBlockedPairs: Map<string, Set<string>> = new Map(); // deviceId -> Set of blocked deviceIds
   private waitingQueue: string[] = []; // Array of socketIds waiting for a match
   private activeRooms: Map<string, { user1: string; user2: string; startedAt: number }> = new Map();
   private roomTranscripts: Map<string, Array<{ senderPseudonym: string; text: string; timestamp: number }>> = new Map();
-  private seriousOffenses: Map<string, number> = new Map(); // emailHash -> count
-  private cooldownEscalations: Map<string, number> = new Map(); // emailHash -> number of cooldowns triggered
+  private seriousOffenses: Map<string, number> = new Map(); // deviceId -> count
+  private shadowBannedDevices: Set<string> = new Set();
+  private cooldownEscalations: Map<string, number> = new Map(); // deviceId -> number of cooldowns triggered
   private reportsLog: ModeratorReport[] = [];
 
   constructor(io: Server) {
@@ -39,19 +40,23 @@ export class Matchmaker {
   public registerSession(
     socketId: string,
     sessionToken: string,
-    emailHash: string,
+    deviceId: string,
+    ipHash: string,
+    pinSeed: number,
     pseudonym: string,
     avatarColor: string,
     avatarEmoji?: string,
-    zone: string = 'Campus Lounge'
+    zone: string = 'Chumma Lounge'
   ): UserSession {
-    // If previously known blocked list exists for this emailHash, retrieve it
-    const existingBlocked = this.tokenToBlockedPairs.get(emailHash) || new Set<string>();
+    const existingBlocked = this.tokenToBlockedPairs.get(deviceId) || new Set<string>();
+    const shadowBanned = this.shadowBannedDevices.has(deviceId);
 
     const session: UserSession = {
       socketId,
       sessionToken,
-      emailHash,
+      deviceId,
+      ipHash,
+      pinSeed,
       pseudonym,
       avatarColor,
       avatarEmoji,
@@ -62,6 +67,7 @@ export class Matchmaker {
       infractionCount: 0,
       invalidPayloadCount: 0,
       cooldownUntil: null,
+      shadowBanned,
       blockedUserIds: existingBlocked,
       createdAt: Date.now()
     };
@@ -90,8 +96,8 @@ export class Matchmaker {
     const session = this.sessions.get(socketId);
     if (!session) return;
 
-    // Save blocked list back to map keyed by emailHash
-    this.tokenToBlockedPairs.set(session.emailHash, session.blockedUserIds);
+    // Save blocked list back to map keyed by deviceId
+    this.tokenToBlockedPairs.set(session.deviceId, session.blockedUserIds);
 
     // If waiting in queue, remove
     this.removeFromQueue(socketId);
@@ -180,9 +186,12 @@ export class Matchmaker {
       const candidate = this.sessions.get(candidateSocketId);
       if (!candidate) continue;
 
+      // Shadow-ban isolation: shadow-banned devices only match with other shadow-banned devices
+      if (userSession.shadowBanned !== candidate.shadowBanned) continue;
+
       // Check blocked list: neither user must have blocked the other
-      const userBlockedCandidate = userSession.blockedUserIds.has(candidate.emailHash);
-      const candidateBlockedUser = candidate.blockedUserIds.has(userSession.emailHash);
+      const userBlockedCandidate = userSession.blockedUserIds.has(candidate.deviceId);
+      const candidateBlockedUser = candidate.blockedUserIds.has(userSession.deviceId);
 
       if (!userBlockedCandidate && !candidateBlockedUser) {
         return i;
@@ -239,9 +248,11 @@ export class Matchmaker {
         partnerColor: user2.avatarColor,
         partnerEmoji: user2.avatarEmoji,
         partnerZone: user2.zone,
+        partnerSeed: user2.pinSeed,
         myPseudonym: user1.pseudonym,
         myColor: user1.avatarColor,
-        myEmoji: user1.avatarEmoji
+        myEmoji: user1.avatarEmoji,
+        mySeed: user1.pinSeed
       });
     }
 
@@ -253,9 +264,11 @@ export class Matchmaker {
         partnerColor: user1.avatarColor,
         partnerEmoji: user1.avatarEmoji,
         partnerZone: user1.zone,
+        partnerSeed: user1.pinSeed,
         myPseudonym: user2.pseudonym,
         myColor: user2.avatarColor,
-        myEmoji: user2.avatarEmoji
+        myEmoji: user2.avatarEmoji,
+        mySeed: user2.pinSeed
       });
     }
 
@@ -329,11 +342,11 @@ export class Matchmaker {
         reportedSessionToken = partnerSession.sessionToken;
         reportedPseudonym = partnerSession.pseudonym;
 
-        // Mutual block: Ensure both never pair again (keyed by emailHash)
-        session.blockedUserIds.add(partnerSession.emailHash);
-        partnerSession.blockedUserIds.add(session.emailHash);
-        this.tokenToBlockedPairs.set(session.emailHash, session.blockedUserIds);
-        this.tokenToBlockedPairs.set(partnerSession.emailHash, partnerSession.blockedUserIds);
+        // Mutual block: Ensure both never pair again (keyed by deviceId)
+        session.blockedUserIds.add(partnerSession.deviceId);
+        partnerSession.blockedUserIds.add(session.deviceId);
+        this.tokenToBlockedPairs.set(session.deviceId, session.blockedUserIds);
+        this.tokenToBlockedPairs.set(partnerSession.deviceId, partnerSession.blockedUserIds);
       }
     }
 
@@ -389,9 +402,9 @@ export class Matchmaker {
 
     // Enforcement ladder: 3 mild strikes -> 30s cooldown, repeat -> 10 min (600s)
     if (session.infractionCount >= 3) {
-      const priorCooldowns = this.cooldownEscalations.get(session.emailHash) || 0;
+      const priorCooldowns = this.cooldownEscalations.get(session.deviceId) || 0;
       const cooldownSeconds = priorCooldowns === 0 ? 30 : 600;
-      this.cooldownEscalations.set(session.emailHash, priorCooldowns + 1);
+      this.cooldownEscalations.set(session.deviceId, priorCooldowns + 1);
 
       session.cooldownUntil = Date.now() + cooldownSeconds * 1000;
       session.infractionCount = 0;
@@ -399,6 +412,18 @@ export class Matchmaker {
     }
 
     return { count: session.infractionCount, cooldownSeconds: 0 };
+  }
+
+  public isShadowBanned(deviceId: string): boolean {
+    return this.shadowBannedDevices.has(deviceId);
+  }
+
+  public setShadowBan(deviceId: string, enabled: boolean): void {
+    if (enabled) this.shadowBannedDevices.add(deviceId);
+    else this.shadowBannedDevices.delete(deviceId);
+    for (const s of this.sessions.values()) {
+      if (s.deviceId === deviceId) s.shadowBanned = enabled;
+    }
   }
 
   public handleSeriousOffense(
@@ -411,15 +436,26 @@ export class Matchmaker {
     const session = this.sessions.get(socketId);
     if (!session) return { permanent: false, expiresAt: Date.now() + TWENTY_FOUR_HOURS_MS };
 
-    const count = (this.seriousOffenses.get(session.emailHash) || 0) + 1;
-    this.seriousOffenses.set(session.emailHash, count);
+    const count = (this.seriousOffenses.get(session.deviceId) || 0) + 1;
+    this.seriousOffenses.set(session.deviceId, count);
+
+    if (count >= 2) {
+      this.setShadowBan(session.deviceId, true);
+    }
 
     const permanent = involvesMinors || count >= 3;
     const now = Date.now();
     const expiresAt = permanent ? null : now + TWENTY_FOUR_HOURS_MS;
 
-    banStore.setBan({
-      emailHash: session.emailHash,
+    banStore.set({
+      key: session.deviceId,
+      reason,
+      severity: permanent ? 'permanent' : 'temp',
+      createdAt: now,
+      expiresAt,
+    });
+    banStore.set({
+      key: session.ipHash,
       reason,
       severity: permanent ? 'permanent' : 'temp',
       createdAt: now,
@@ -478,8 +514,18 @@ export class Matchmaker {
     return this.reportsLog;
   }
 
+  public getPresencePins(): Array<{ seed: number }> {
+    const pins: Array<{ seed: number }> = [];
+    for (const s of this.sessions.values()) {
+      pins.push({ seed: s.pinSeed });
+      if (pins.length >= 60) break;
+    }
+    return pins;
+  }
+
   private broadcastStats(): void {
     const stats = this.getStats();
     this.io.emit('stats-update', stats);
+    this.io.emit('presence-pins', this.getPresencePins());
   }
 }

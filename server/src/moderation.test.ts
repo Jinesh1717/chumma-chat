@@ -127,23 +127,23 @@ async function runTests() {
 
   // --- Unit tests for InMemoryBanStore & Ban Expiry ---
   const store = new InMemoryBanStore();
-  store.setBan({
-    emailHash: 'hash_expired',
+  store.set({
+    key: 'hash_expired',
     reason: 'test',
     severity: 'temp',
     createdAt: Date.now() - 10_000,
     expiresAt: Date.now() - 1_000,
   });
-  assert.strictEqual(store.getBan('hash_expired'), null, 'Expired ban should be evicted automatically');
+  assert.strictEqual(store.get('hash_expired'), null, 'Expired ban should be evicted automatically');
 
-  store.setBan({
-    emailHash: 'hash_active',
+  store.set({
+    key: 'hash_active',
     reason: 'explicit',
     severity: 'permanent',
     createdAt: Date.now(),
     expiresAt: null,
   });
-  assert.ok(store.getBan('hash_active'), 'Active permanent ban should persist');
+  assert.ok(store.get('hash_active'), 'Active permanent ban should persist');
 
   console.log(`✅ All ${passed} message cases + normalize/canonical/context/ban unit tests passed!`);
 }

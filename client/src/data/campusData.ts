@@ -52,13 +52,13 @@ export const CAMPUS_ICEBREAKERS = [
 ];
 
 export const FUNNY_PREFIXES = [
-  "Quiet", "Canteen", "Library", "Hostel", "Campus", "Morning", "Evening",
-  "LastBench", "Lab", "Coffee", "Chai", "Sketch", "Notebook", "Banyan",
+  "Quiet", "Canteen", "Misty", "Chai", "Hostel", "Backlog", "LateComer",
+  "LastBench", "Lab", "Coffee", "Sketch", "Notebook", "Banyan", "Hill",
   "Cedar", "Rainy", "Swift", "Clever", "Calm", "Study"
 ];
 
 export const FUNNY_SUFFIXES = [
-  "Banyan", "Crew", "Owl", "Scholar", "Runner", "Walker", "Coder", "Reader",
+  "Banyan", "Crew", "Hill", "Squad", "Owl", "Runner", "Slayer", "Reader",
   "Vada", "Samosa", "Drifter", "Pilot", "Rover", "Sprout", "Lantern",
   "Compass", "Explorer", "Camper", "Thinker", "Buddy"
 ];
