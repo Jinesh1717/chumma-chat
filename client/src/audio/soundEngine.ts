@@ -352,6 +352,41 @@ class SoundEngine {
     osc.stop(ctx.currentTime + 0.11);
   }
 
+  // Connection sequence cues
+  public playWhoosh() {
+    this.playSkipWhoosh();
+  }
+
+  public playChime() {
+    this.playMatchSuccess();
+  }
+
+  public playLinkClick() {
+    if (this.isMuted) return;
+    const ctx = this.initContext();
+    if (!ctx) return;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1100, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1600, ctx.currentTime + 0.04);
+
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.08);
+  }
+
+  public triggerHaptic(pattern: number | number[] = 25) {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  }
+
   // Legacy stubs for backwards compatibility
   public updateEngine(_speed: number, _accel: boolean) {}
   public playZoneChime() {

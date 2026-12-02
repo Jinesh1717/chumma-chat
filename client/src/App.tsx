@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { io, Socket } from 'socket.io-client';
 import { LandingEntrance } from './components/LandingEntrance.js';
 import { Lounge } from './components/Lounge.js';
 import { ExtraGameView } from './components/games/ExtraGames.js';
 import { useTheme } from './hooks/useTheme.js';
+import { useReduceEffects } from './hooks/useReduceEffects.js';
 import {
   UserSession,
   ChatMessage,
@@ -23,6 +25,7 @@ const BACKEND_URL = typeof window !== 'undefined' && window.location.port === '5
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
+  const { reduceEffects, toggleReduceEffects } = useReduceEffects();
   const socketRef = useRef<Socket | null>(null);
   const [socketId, setSocketId] = useState<string>('');
   const [isConnected, setIsConnected] = useState(true);
@@ -131,6 +134,7 @@ export default function App() {
       setDoodleState(null);
       setGameChallenge(null);
       sounds.playMatchSuccess();
+      if (!reduceEffects) sounds.triggerHaptic([20, 40, 20]);
     });
 
     socket.on('message-sent', (msg: ChatMessage) => {
@@ -452,30 +456,35 @@ export default function App() {
   // 1. Entrance Landing Screen
   if (!session) {
     return (
-      <LandingEntrance
-        turnstileSiteKey={turnstileSiteKey}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onAuthenticated={(newSession) => setSession(newSession)}
-      />
+      <MotionConfig reducedMotion={reduceEffects ? 'always' : 'user'}>
+        <LandingEntrance
+          turnstileSiteKey={turnstileSiteKey}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onAuthenticated={(newSession) => setSession(newSession)}
+        />
+      </MotionConfig>
     );
   }
 
   // 2. Clean Messenger Lounge
   return (
-    <Lounge
-      socketId={socketId}
-      session={session}
-      stats={stats}
-      inQueue={inQueue}
-      isConnected={isConnected}
-      matchData={matchData}
-      messages={messages}
-      partnerTyping={partnerTyping}
-      moderationWarning={moderationWarning}
-      cooldownSeconds={cooldownSeconds}
-      isMuted={isMuted}
-      theme={theme}
+    <MotionConfig reducedMotion={reduceEffects ? 'always' : 'user'}>
+      <Lounge
+        socketId={socketId}
+        session={session}
+        stats={stats}
+        inQueue={inQueue}
+        isConnected={isConnected}
+        matchData={matchData}
+        messages={messages}
+        partnerTyping={partnerTyping}
+        moderationWarning={moderationWarning}
+        cooldownSeconds={cooldownSeconds}
+        isMuted={isMuted}
+        reduceEffects={reduceEffects}
+        onToggleReduceEffects={toggleReduceEffects}
+        theme={theme}
       activeGame={activeGame}
       connect4State={connect4State}
       doodleState={doodleState}
@@ -516,6 +525,7 @@ export default function App() {
           />
         ) : undefined
       }
-    />
+      />
+    </MotionConfig>
   );
 }

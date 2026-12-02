@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { motion } from 'framer-motion';
 import {
   Send,
   Gamepad2,
@@ -18,6 +19,7 @@ import {
   Sparkles,
   Loader2,
   X,
+  ZapOff,
 } from 'lucide-react';
 import {
   UserSession,
@@ -44,6 +46,8 @@ import {
   Toast,
   Skeleton,
   Avatar,
+  OdometerCounter,
+  TiltCard,
 } from './ui/index.js';
 import { ThemeMode } from '../hooks/useTheme.js';
 
@@ -59,6 +63,8 @@ interface LoungeProps {
   moderationWarning: ModerationWarning | null;
   cooldownSeconds: number;
   isMuted: boolean;
+  reduceEffects?: boolean;
+  onToggleReduceEffects?: () => void;
   theme: ThemeMode;
   activeGame: GameType;
   connect4State: Connect4State | null;
@@ -103,6 +109,8 @@ export const Lounge: React.FC<LoungeProps> = ({
   moderationWarning,
   cooldownSeconds,
   isMuted,
+  reduceEffects = false,
+  onToggleReduceEffects,
   theme,
   activeGame,
   connect4State,
@@ -255,23 +263,22 @@ export const Lounge: React.FC<LoungeProps> = ({
 
               {(
                 [
-                  { id: 'wyr', icon: '🤔', title: 'Would You Rather', desc: '6 campus questions & match score' },
+                  { id: 'wyr', icon: '🤔', title: 'Would You Rather', desc: '6 fun questions & match score' },
                   { id: 'emoji-cinema', icon: '🎬', title: 'Malayalam Cinema Emoji', desc: 'Guess films from emoji clues' },
                   { id: 'trivia', icon: '🧠', title: 'Trivia Duel', desc: 'Best of 7 (KTU, cricket, movies, GK)' },
                   { id: 'typing-race', icon: '⌨️', title: 'Typing Race', desc: 'Live WPM & accuracy sprint' },
                   { id: 'two-truths', icon: '🎭', title: 'Two Truths & a Lie', desc: 'Write 3 statements, spot the lie' },
                   { id: 'word-chain', icon: '🔤', title: 'Word Chain', desc: 'English & Manglish chain (15s)' },
                   { id: 'connect4', icon: '🔴', title: 'Connect-4', desc: 'Turn-based 7×6 grid' },
-                  { id: 'doodle', icon: '🎨', title: 'Quick Doodle', desc: 'Draw & guess campus prompts' },
+                  { id: 'doodle', icon: '🎨', title: 'Quick Doodle', desc: 'Draw & guess prompts' },
                   { id: 'tictactoe', icon: '❌', title: 'Tic-Tac-Toe', desc: 'Classic 3×3 warm-up' },
                   { id: 'rps', icon: '✊', title: 'Rock-Paper-Scissors', desc: 'Best of 5 quick match' },
                 ] as Array<{ id: NonNullable<GameType>; icon: string; title: string; desc: string }>
               ).map((g) => (
-                <button
+                <TiltCard
                   key={g.id}
-                  type="button"
                   onClick={() => onChallengeGame(g.id)}
-                  className="w-full p-2.5 rounded-card bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-left transition-colors cursor-pointer flex items-center gap-3"
+                  className="w-full p-2.5 rounded-card bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-left flex items-center gap-3"
                 >
                   <span className="text-xl" aria-hidden="true">{g.icon}</span>
                   <div className="min-w-0">
@@ -282,7 +289,7 @@ export const Lounge: React.FC<LoungeProps> = ({
                       {g.desc}
                     </div>
                   </div>
-                </button>
+                </TiltCard>
               ))}
             </div>
           )
@@ -311,7 +318,9 @@ export const Lounge: React.FC<LoungeProps> = ({
       <header className="px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
         {/* User badge */}
         <div className="flex items-center gap-2.5 min-w-0">
-          <Avatar emoji={session.avatarEmoji} label="Your avatar" />
+          <motion.div layoutId="user-avatar">
+            <Avatar emoji={session.avatarEmoji} label="Your avatar" />
+          </motion.div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
@@ -331,15 +340,24 @@ export const Lounge: React.FC<LoungeProps> = ({
         <div className="hidden lg:flex items-center gap-4 px-3 py-1 rounded-control bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
           <span className="flex items-center gap-1.5">
             <Users className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-            <strong className="text-slate-900 dark:text-white">{stats.onlineCount}</strong> online
+            <strong className="text-slate-900 dark:text-white">
+              <OdometerCounter value={stats.onlineCount} />
+            </strong>{' '}
+            online
           </span>
           <span className="h-3 w-px bg-slate-300 dark:bg-slate-700" />
           <span>
-            <strong className="text-slate-900 dark:text-white">{stats.queueCount}</strong> in queue
+            <strong className="text-slate-900 dark:text-white">
+              <OdometerCounter value={stats.queueCount} />
+            </strong>{' '}
+            in queue
           </span>
           <span className="h-3 w-px bg-slate-300 dark:bg-slate-700" />
           <span>
-            <strong className="text-slate-900 dark:text-white">{stats.activeChatsCount}</strong> active chats
+            <strong className="text-slate-900 dark:text-white">
+              <OdometerCounter value={stats.activeChatsCount} />
+            </strong>{' '}
+            active chats
           </span>
         </div>
 
@@ -350,6 +368,15 @@ export const Lounge: React.FC<LoungeProps> = ({
               <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
               <span className="hidden sm:inline">Break the Ice</span>
             </Button>
+          )}
+
+          {onToggleReduceEffects && (
+            <IconButton
+              label={reduceEffects ? 'Enable motion effects' : 'Reduce motion effects'}
+              onClick={onToggleReduceEffects}
+            >
+              <ZapOff className={`w-4 h-4 ${reduceEffects ? 'text-indigo-600 dark:text-indigo-400' : ''}`} />
+            </IconButton>
           )}
 
           <IconButton
@@ -577,8 +604,11 @@ export const Lounge: React.FC<LoungeProps> = ({
                   }
 
                   return (
-                    <div
+                    <motion.div
                       key={msg.id}
+                      initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                       className={`flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'} ${
                         isGrouped ? 'mt-0.5' : 'mt-3'
                       }`}
@@ -617,7 +647,7 @@ export const Lounge: React.FC<LoungeProps> = ({
                           </button>
                         )}
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })}
 

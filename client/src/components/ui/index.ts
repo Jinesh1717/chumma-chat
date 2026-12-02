@@ -8,3 +8,5 @@ export { Toast } from './Toast.js';
 export { Skeleton } from './Skeleton.js';
 export { Avatar } from './Avatar.js';
 export { Tooltip } from './Tooltip.js';
+export { OdometerCounter } from './OdometerCounter.js';
+export { TiltCard } from './TiltCard.js';
