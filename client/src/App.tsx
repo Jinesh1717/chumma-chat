@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { io, Socket } from 'socket.io-client';
 import { LandingEntrance } from './components/LandingEntrance.js';
@@ -6,8 +6,11 @@ import { Lounge } from './components/Lounge.js';
 import { ExtraGameView } from './components/games/ExtraGames.js';
 import { useTheme } from './hooks/useTheme.js';
 import { useReduceEffects } from './hooks/useReduceEffects.js';
+import { useConnectionSequence } from './hooks/useConnectionSequence.js';
+import { IdukkiMap2DFallback } from './three/IdukkiMap2DFallback.js';
 import {
   UserSession,
+  PresencePin,
   ChatMessage,
   ModerationWarning,
   QueueStatus,
@@ -19,6 +22,8 @@ import {
 } from './types.js';
 import { sounds } from './audio/soundEngine.js';
 
+const LazyIdukkiMap = lazy(() => import('./three/IdukkiMap.js'));
+
 const BACKEND_URL = typeof window !== 'undefined' && window.location.port === '5173'
   ? 'http://localhost:4000'
   : (typeof window !== 'undefined' ? window.location.origin : '');
@@ -26,6 +31,14 @@ const BACKEND_URL = typeof window !== 'undefined' && window.location.port === '5
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const { reduceEffects, toggleReduceEffects } = useReduceEffects();
+  const {
+    phase: seqPhase,
+    enterQueue: seqEnterQueue,
+    cancelQueue: seqCancelQueue,
+    startMatchSequence,
+    skipToChat,
+    endChat: seqEndChat,
+  } = useConnectionSequence(reduceEffects);
   const socketRef = useRef<Socket | null>(null);
   const [socketId, setSocketId] = useState<string>('');
   const [isConnected, setIsConnected] = useState(true);
@@ -33,6 +46,7 @@ export default function App() {
   // Auth & Session State
   const [session, setSession] = useState<UserSession | null>(null);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null);
+  const [presencePins, setPresencePins] = useState<PresencePin[]>([]);
 
   useEffect(() => {
     const apiUrl = BACKEND_URL ? `${BACKEND_URL}/api/health` : '/api/health';
@@ -40,8 +54,9 @@ export default function App() {
       .then((r) => r.json())
       .then((d) => {
         if (d?.turnstileSiteKey) setTurnstileSiteKey(d.turnstileSiteKey);
+        if (Array.isArray(d?.pins)) setPresencePins(d.pins);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Presence & Queue State
@@ -105,22 +120,29 @@ export default function App() {
       setIsConnected(false);
     });
 
-    socket.on('auth-success', (payload: { socketId: string; stats: QueueStatus }) => {
+    socket.on('auth-success', (payload: { socketId: string; stats: QueueStatus; pins?: PresencePin[] }) => {
       setSocketId(payload.socketId);
       setStats(payload.stats);
+      if (Array.isArray(payload.pins)) setPresencePins(payload.pins);
     });
 
     socket.on('stats-update', (incomingStats: QueueStatus) => {
       setStats(incomingStats);
     });
 
+    socket.on('presence-pins', (pins: PresencePin[]) => {
+      if (Array.isArray(pins)) setPresencePins(pins);
+    });
+
     socket.on('queue-joined', () => {
       setInQueue(true);
       setMatchData(null);
+      seqEnterQueue();
     });
 
     socket.on('queue-left', () => {
       setInQueue(false);
+      seqCancelQueue();
     });
 
     socket.on('matched', (data: MatchData) => {
@@ -133,7 +155,7 @@ export default function App() {
       setConnect4State(null);
       setDoodleState(null);
       setGameChallenge(null);
-      sounds.playMatchSuccess();
+      startMatchSequence();
       if (!reduceEffects) sounds.triggerHaptic([20, 40, 20]);
     });
 
@@ -204,6 +226,7 @@ export default function App() {
       setInQueue(false);
       setActiveGame(null);
       setGameChallenge(null);
+      seqEndChat();
     });
 
     socket.on('report-acknowledged', ({ message }: { message: string }) => {
@@ -336,28 +359,33 @@ export default function App() {
     return () => clearInterval(interval);
   }, [cooldownSeconds]);
 
-  // Escape to skip partner
+  // Escape to skip animation or skip partner
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && matchData) {
-        handleSkipPartner();
+      if (e.key === 'Escape') {
+        if (seqPhase === 'matched' || seqPhase === 'linking' || seqPhase === 'diving') {
+          skipToChat();
+        } else if (matchData) {
+          handleSkipPartner();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [matchData]);
+  }, [matchData, seqPhase, skipToChat]);
 
-  // Handlers
   const handleJoinQueue = () => {
     if (!socketRef.current || inQueue || matchData) return;
     socketRef.current.emit('join-queue');
     setInQueue(true);
+    seqEnterQueue();
   };
 
   const handleLeaveQueue = () => {
     if (!socketRef.current) return;
     socketRef.current.emit('leave-queue');
     setInQueue(false);
+    seqCancelQueue();
   };
 
   const handleSendMessage = (text: string) => {
@@ -453,7 +481,32 @@ export default function App() {
     setIsMuted(nextMuted);
   };
 
-  // 1. Entrance Landing Screen
+  const renderMap = (currentPhase: typeof seqPhase) => (
+    <Suspense
+      fallback={
+        <IdukkiMap2DFallback
+          pins={presencePins}
+          mySeed={session?.pinSeed}
+          myEmoji={session?.avatarEmoji}
+          partnerSeed={matchData?.partnerSeed}
+          partnerEmoji={matchData?.partnerEmoji}
+          phase={currentPhase}
+        />
+      }
+    >
+      <LazyIdukkiMap
+        pins={presencePins}
+        mySeed={session?.pinSeed}
+        myEmoji={session?.avatarEmoji}
+        partnerSeed={matchData?.partnerSeed}
+        partnerEmoji={matchData?.partnerEmoji}
+        phase={currentPhase}
+        reduceEffects={reduceEffects}
+      />
+    </Suspense>
+  );
+
+  // 1. Entrance Landing Screen (3D/2D Idukki map hero)
   if (!session) {
     return (
       <MotionConfig reducedMotion={reduceEffects ? 'always' : 'user'}>
@@ -462,12 +515,41 @@ export default function App() {
           theme={theme}
           onToggleTheme={toggleTheme}
           onAuthenticated={(newSession) => setSession(newSession)}
+          heroBackground={renderMap('idle')}
         />
       </MotionConfig>
     );
   }
 
-  // 2. Clean Messenger Lounge
+  // 2. First-Connection Animation Overlay (queue / matched / linking / diving)
+  const showConnectionOverlay =
+    seqPhase === 'matched' || seqPhase === 'linking' || seqPhase === 'diving';
+
+  if (showConnectionOverlay) {
+    return (
+      <MotionConfig reducedMotion={reduceEffects ? 'always' : 'user'}>
+        <div className="relative w-screen h-screen overflow-hidden bg-slate-950">
+          {renderMap(seqPhase)}
+          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2">
+            <div className="px-4 py-2 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white shadow-elevated">
+              {seqPhase === 'matched' && `Matched with ${matchData?.partnerPseudonym}...`}
+              {seqPhase === 'linking' && 'Connecting across Idukki...'}
+              {seqPhase === 'diving' && 'Opening chat...'}
+            </div>
+            <button
+              type="button"
+              onClick={skipToChat}
+              className="px-3 py-1 rounded-control bg-slate-900/75 text-white text-xs hover:bg-slate-900 cursor-pointer"
+            >
+              Skip (Esc)
+            </button>
+          </div>
+        </div>
+      </MotionConfig>
+    );
+  }
+
+  // 3. Clean Messenger Lounge (Zero WebGL during active chat)
   return (
     <MotionConfig reducedMotion={reduceEffects ? 'always' : 'user'}>
       <Lounge
@@ -485,46 +567,46 @@ export default function App() {
         reduceEffects={reduceEffects}
         onToggleReduceEffects={toggleReduceEffects}
         theme={theme}
-      activeGame={activeGame}
-      connect4State={connect4State}
-      doodleState={doodleState}
-      incomingStroke={incomingStroke}
-      incomingClear={incomingClear}
-      gameChallenge={gameChallenge}
-      activeSoundId={activeSoundId}
-      onToggleTheme={toggleTheme}
-      onToggleMute={handleToggleMute}
-      onJoinQueue={handleJoinQueue}
-      onLeaveQueue={handleLeaveQueue}
-      onSendMessage={handleSendMessage}
-      onSendTyping={handleSendTyping}
-      onSkipPartner={handleSkipPartner}
-      onReportAndBlock={handleReportAndBlock}
-      onUncomfortableLeave={handleUncomfortableLeave}
-      onSendIcebreaker={handleSendIcebreaker}
-      onChallengeGame={handleChallengeGame}
-      onAcceptGame={handleAcceptGame}
-      onDeclineGame={handleDeclineGame}
-      onMakeConnect4Move={handleMakeConnect4Move}
-      onSendDoodleStroke={handleSendDoodleStroke}
-      onClearDoodleCanvas={handleClearDoodleCanvas}
-      onGuessDoodle={handleGuessDoodle}
-      onTriggerSoundboard={handleTriggerSoundboard}
-      onEndGame={handleEndGame}
-      customGameTray={
-        activeGame && activeGame !== 'connect4' && activeGame !== 'doodle' ? (
-          <ExtraGameView
-            gameType={activeGame}
-            state={moduleGameState}
-            socketId={socketId}
-            partnerPseudonym={matchData?.partnerPseudonym || 'Peer'}
-            gameError={gameError}
-            onAction={handleGameAction}
-            onRematch={() => handleChallengeGame(activeGame)}
-            onClose={handleEndGame}
-          />
-        ) : undefined
-      }
+        activeGame={activeGame}
+        connect4State={connect4State}
+        doodleState={doodleState}
+        incomingStroke={incomingStroke}
+        incomingClear={incomingClear}
+        gameChallenge={gameChallenge}
+        activeSoundId={activeSoundId}
+        onToggleTheme={toggleTheme}
+        onToggleMute={handleToggleMute}
+        onJoinQueue={handleJoinQueue}
+        onLeaveQueue={handleLeaveQueue}
+        onSendMessage={handleSendMessage}
+        onSendTyping={handleSendTyping}
+        onSkipPartner={handleSkipPartner}
+        onReportAndBlock={handleReportAndBlock}
+        onUncomfortableLeave={handleUncomfortableLeave}
+        onSendIcebreaker={handleSendIcebreaker}
+        onChallengeGame={handleChallengeGame}
+        onAcceptGame={handleAcceptGame}
+        onDeclineGame={handleDeclineGame}
+        onMakeConnect4Move={handleMakeConnect4Move}
+        onSendDoodleStroke={handleSendDoodleStroke}
+        onClearDoodleCanvas={handleClearDoodleCanvas}
+        onGuessDoodle={handleGuessDoodle}
+        onTriggerSoundboard={handleTriggerSoundboard}
+        onEndGame={handleEndGame}
+        customGameTray={
+          activeGame && activeGame !== 'connect4' && activeGame !== 'doodle' ? (
+            <ExtraGameView
+              gameType={activeGame}
+              state={moduleGameState}
+              socketId={socketId}
+              partnerPseudonym={matchData?.partnerPseudonym || 'Peer'}
+              gameError={gameError}
+              onAction={handleGameAction}
+              onRematch={() => handleChallengeGame(activeGame)}
+              onClose={handleEndGame}
+            />
+          ) : undefined
+        }
       />
     </MotionConfig>
   );

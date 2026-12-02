@@ -609,9 +609,8 @@ export const Lounge: React.FC<LoungeProps> = ({
                       initial={{ opacity: 0, y: 8, scale: 0.98 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                      className={`flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'} ${
-                        isGrouped ? 'mt-0.5' : 'mt-3'
-                      }`}
+                      className={`flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'} ${isGrouped ? 'mt-0.5' : 'mt-3'
+                        }`}
                     >
                       {!isGrouped && (
                         <div className="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-500 dark:text-slate-400">
@@ -628,13 +627,12 @@ export const Lounge: React.FC<LoungeProps> = ({
                       )}
 
                       <div
-                        className={`max-w-[80%] px-3.5 py-2 rounded-card text-sm leading-relaxed break-words ${
-                          msg.isIcebreaker
-                            ? 'bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-100'
-                            : msg.isSelf
+                        className={`max-w-[80%] px-3.5 py-2 rounded-card text-sm leading-relaxed break-words ${msg.isIcebreaker
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-100'
+                          : msg.isSelf
                             ? 'bg-indigo-600 text-white'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700'
-                        }`}
+                          }`}
                       >
                         <span>{msg.text}</span>
                         {msg.isIcebreaker && (
