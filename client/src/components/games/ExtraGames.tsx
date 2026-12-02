@@ -3,6 +3,8 @@ import confetti from 'canvas-confetti';
 import { X, RotateCcw, Send, Clock, Trophy } from 'lucide-react';
 import { Button, IconButton, Badge } from '../ui/index.js';
 import { GameType } from '../../types.js';
+import { useReduceEffects } from '../../hooks/useReduceEffects.js';
+import { LazyGameStage } from '../../games3d/LazyGameStage.js';
 
 interface ExtraGameProps {
   gameType: NonNullable<GameType>;
@@ -76,6 +78,7 @@ export const ExtraGameView: React.FC<ExtraGameProps> = ({
   const [truth2, setTruth2] = useState('');
   const [truth3, setTruth3] = useState('');
   const [lieIdx, setLieIdx] = useState(0);
+  const { reduceEffects } = useReduceEffects();
 
   const timeLeft = useCountdown(state?.roundEndsAt || state?.turnEndsAt);
 
@@ -90,7 +93,8 @@ export const ExtraGameView: React.FC<ExtraGameProps> = ({
 
   if (!state) return null;
 
-  // 1. WOULD YOU RATHER
+  const renderGameBody = () => {
+    // 1. WOULD YOU RATHER
   if (gameType === 'wyr') {
     if (state.finished) {
       return (
@@ -618,5 +622,23 @@ export const ExtraGameView: React.FC<ExtraGameProps> = ({
     );
   }
 
-  return null;
+    return null;
+  };
+
+  return (
+    <div className="flex flex-col h-full gap-2.5 overflow-y-auto">
+      <LazyGameStage
+        gameType={gameType}
+        state={state}
+        socketId={socketId}
+        reduceEffects={reduceEffects}
+        confettiActive={Boolean(iWon || state?.finished)}
+        heightClassName="h-40 sm:h-44 shrink-0"
+        onAction={onAction}
+      />
+      <div className="flex-1 min-h-0 flex flex-col">
+        {renderGameBody()}
+      </div>
+    </div>
+  );
 };

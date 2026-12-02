@@ -17,7 +17,10 @@ import {
   Loader2,
   X,
   ZapOff,
+  Coins,
 } from 'lucide-react';
+import { LazyGameStage } from '../games3d/LazyGameStage.js';
+import { computeCoinFlipWinner } from '../games3d/adapters.js';
 import {
   UserSession,
   ChatMessage,
@@ -182,6 +185,7 @@ export const Lounge: React.FC<LoungeProps> = ({
     onSendIcebreaker(q);
   };
 
+  const [coinFlipSeed, setCoinFlipSeed] = useState<string | null>(null);
   const lastIncomingMessage = [...messages].reverse().find((m) => !m.isSelf);
 
   const renderSideTray = () => (
@@ -230,6 +234,44 @@ export const Lounge: React.FC<LoungeProps> = ({
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Challenge {matchData?.partnerPseudonym}
                 </p>
+                <div className="mt-2 flex flex-col items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCoinFlipSeed(`${Date.now()}-${Math.random().toString(36).slice(2, 6)}`)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full glass-pill text-[11px] font-semibold text-amber-600 dark:text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+                  >
+                    <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{coinFlipSeed ? 'Flip again' : 'Who starts? Flip coin'}</span>
+                  </button>
+                  {coinFlipSeed && (
+                    <div className="w-full space-y-1">
+                      <LazyGameStage
+                        gameType="coin-flip"
+                        state={{
+                          seed: coinFlipSeed,
+                          winner: computeCoinFlipWinner(
+                            coinFlipSeed,
+                            socketId || 'me',
+                            matchData?.partnerPseudonym || 'partner'
+                          ),
+                        }}
+                        socketId={socketId}
+                        reduceEffects={reduceEffects}
+                        heightClassName="h-24"
+                      />
+                      <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Result:{' '}
+                        {computeCoinFlipWinner(
+                          coinFlipSeed,
+                          socketId || 'me',
+                          matchData?.partnerPseudonym || 'partner'
+                        ) === 'me'
+                          ? 'You go first!'
+                          : `${matchData?.partnerPseudonym || 'Partner'} goes first!`}
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
               {(
                 [

@@ -2,6 +2,8 @@ import React, { useRef, useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { Pencil, Trash2, Send, X, Sparkles } from 'lucide-react';
 import { DoodleState } from '../types.js';
+import { useReduceEffects } from '../hooks/useReduceEffects.js';
+import { LazyGameStage } from '../games3d/LazyGameStage.js';
 import { Button, IconButton, Badge } from './ui/index.js';
 
 interface DoodleGameProps {
@@ -27,6 +29,7 @@ export const DoodleGame: React.FC<DoodleGameProps> = ({
   incomingClear,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const { reduceEffects } = useReduceEffects();
   const [isDrawing, setIsDrawing] = useState(false);
   const [color, setColor] = useState('#4f46e5');
   const [brushSize, setBrushSize] = useState(4);
@@ -180,6 +183,22 @@ export const DoodleGame: React.FC<DoodleGameProps> = ({
         <IconButton label="Close game" onClick={onCloseGame} className="border-0">
           <X className="w-4 h-4" />
         </IconButton>
+      </div>
+
+      <div className="mb-2">
+        <LazyGameStage
+          gameType="doodle"
+          state={doodleState}
+          socketId=""
+          reduceEffects={reduceEffects}
+          confettiActive={doodleState.solved}
+          heightClassName="h-28"
+          fallback={
+            <div className="px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+              {isDrawer ? `Prompt: ${doodleState.prompt}` : `Clue: ${doodleState.maskedPrompt}`}
+            </div>
+          }
+        />
       </div>
 
       <div className="mb-3 px-3 py-2 rounded-control bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between text-xs">

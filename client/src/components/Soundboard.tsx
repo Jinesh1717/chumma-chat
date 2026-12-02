@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Volume2, Clock } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { sounds } from '../audio/soundEngine.js';
-import { Badge } from './ui/index.js';
+import { Badge, TiltCard } from './ui/index.js';
 
 interface SoundboardProps {
   onTriggerSound: (soundId: string) => void;
@@ -23,23 +24,27 @@ export const Soundboard: React.FC<SoundboardProps> = ({ onTriggerSound, activeSo
   useEffect(() => {
     if (cooldownRemaining <= 0) return;
     const timer = setInterval(() => {
-      setCooldownRemaining((prev) => Math.max(0, prev - 0.2));
-    }, 200);
+      setCooldownRemaining((prev) => Math.max(0, prev - 0.1));
+    }, 100);
     return () => clearInterval(timer);
   }, [cooldownRemaining]);
 
   const handlePlay = (soundId: string) => {
     if (cooldownRemaining > 0) return;
     sounds.playSoundboard(soundId);
+    sounds.triggerHaptic(20);
     onTriggerSound(soundId);
     setCooldownRemaining(4.0);
   };
 
+  const cooldownRatio = Math.max(0, Math.min(1, cooldownRemaining / 4.0));
+  const circumference = 2 * Math.PI * 10;
+
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-900 rounded-card border border-slate-200 dark:border-slate-800 p-4 select-none">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-3">
+    <div className="flex flex-col h-full glass rounded-card p-4 select-none">
+      <div className="flex items-center justify-between pb-3 border-b border-white/20 dark:border-white/10 mb-3">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-control bg-indigo-600 text-white flex items-center justify-center">
+          <div className="w-7 h-7 rounded-control bg-indigo-600 text-white flex items-center justify-center shadow-sm">
             <Volume2 className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
@@ -49,49 +54,70 @@ export const Soundboard: React.FC<SoundboardProps> = ({ onTriggerSound, activeSo
         </div>
 
         {cooldownRemaining > 0 ? (
-          <Badge variant="warning">
-            <Clock className="w-3 h-3" aria-hidden="true" />
-            <span>{cooldownRemaining.toFixed(1)}s</span>
-          </Badge>
+          <div className="flex items-center gap-1.5">
+            <svg className="w-6 h-6 -rotate-90" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeOpacity="0.15" strokeWidth="2.5" />
+              <circle
+                cx="12"
+                cy="12"
+                r="10"
+                fill="none"
+                stroke="#f59e0b"
+                strokeWidth="2.5"
+                strokeDasharray={circumference}
+                strokeDashoffset={circumference * (1 - cooldownRatio)}
+                strokeLinecap="round"
+              />
+            </svg>
+            <Badge variant="warning">
+              <Clock className="w-3 h-3" aria-hidden="true" />
+              <span>{cooldownRemaining.toFixed(1)}s</span>
+            </Badge>
+          </div>
         ) : (
           <Badge variant="success">Ready</Badge>
         )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 flex-1 content-center">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 flex-1 content-center">
         {SOUNDS.map((snd) => {
           const isActive = activeSoundId === snd.id;
           return (
-            <button
-              key={snd.id}
-              type="button"
-              onClick={() => handlePlay(snd.id)}
-              disabled={cooldownRemaining > 0}
-              className={`p-3 rounded-control border flex flex-col items-center justify-center gap-1 text-center transition-colors duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                isActive
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
-              }`}
-            >
-              <span className="text-xl" aria-hidden="true">
-                {snd.emoji}
-              </span>
-              <span className="font-semibold text-xs">{snd.label}</span>
-              <span
-                className={`text-[11px] ${
-                  isActive ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
+            <TiltCard key={snd.id}>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.93, y: 2 }}
+                transition={{ type: 'spring', stiffness: 450, damping: 24 }}
+                onClick={() => handlePlay(snd.id)}
+                disabled={cooldownRemaining > 0}
+                className={`relative w-full p-3 rounded-xl border flex flex-col items-center justify-center gap-1 text-center transition-all duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  isActive
+                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-lg shadow-indigo-500/25'
+                    : 'glass-pill text-slate-900 dark:text-slate-100 hover:bg-white/60 dark:hover:bg-slate-800/70'
                 }`}
               >
-                {snd.desc}
-              </span>
-            </button>
+                {isActive && (
+                  <span
+                    className="absolute inset-0 rounded-xl border-2 border-indigo-300 animate-ping opacity-40 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="text-xl" aria-hidden="true">
+                  {snd.emoji}
+                </span>
+                <span className="font-semibold text-xs">{snd.label}</span>
+                <span
+                  className={`text-[11px] ${
+                    isActive ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {snd.desc}
+                </span>
+              </motion.button>
+            </TiltCard>
           );
         })}
       </div>
-
-      <p className="mt-3 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-center text-slate-500 dark:text-slate-400">
-        4-second cooldown between triggers
-      </p>
     </div>
   );
 };

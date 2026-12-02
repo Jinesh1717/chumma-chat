@@ -3,6 +3,8 @@ import confetti from 'canvas-confetti';
 import { Trophy, RotateCcw, X, Sparkles } from 'lucide-react';
 import { Connect4State } from '../types.js';
 import { sounds } from '../audio/soundEngine.js';
+import { useReduceEffects } from '../hooks/useReduceEffects.js';
+import { LazyGameStage } from '../games3d/LazyGameStage.js';
 import { Button, IconButton } from './ui/index.js';
 
 interface Connect4GameProps {
@@ -24,6 +26,7 @@ export const Connect4Game: React.FC<Connect4GameProps> = ({
   onCloseGame,
 }) => {
   const [hoverCol, setHoverCol] = useState<number | null>(null);
+  const { reduceEffects } = useReduceEffects();
 
   if (!connect4State) return null;
 
@@ -84,45 +87,76 @@ export const Connect4Game: React.FC<Connect4GameProps> = ({
         <span className="text-slate-500 dark:text-slate-400">Indigo vs Amber</span>
       </div>
 
-      <div className="flex-1 flex flex-col justify-center items-center">
-        <div className="grid grid-cols-7 gap-1.5 w-full max-w-[300px] mb-1 px-1">
-          {Array.from({ length: 7 }).map((_, c) => (
-            <div key={c} className="h-4 flex items-center justify-center">
-              {hoverCol === c && isMyTurn && !winner && board[0][c] === 0 && (
-                <div className="w-3 h-3 rounded-full bg-indigo-600" />
-              )}
+      <div className="flex-1 flex flex-col justify-center items-center gap-2.5 w-full">
+        <LazyGameStage
+          gameType="connect4"
+          state={connect4State}
+          socketId={socketId}
+          reduceEffects={reduceEffects}
+          confettiActive={Boolean(isWinner)}
+          heightClassName="h-52 sm:h-56"
+          onDropColumn={handleColumnClick}
+          fallback={
+            <div className="w-full flex flex-col items-center p-2">
+              <div className="grid grid-cols-7 gap-1.5 w-full max-w-[280px] mb-1 px-1">
+                {Array.from({ length: 7 }).map((_, c) => (
+                  <div key={c} className="h-3 flex items-center justify-center">
+                    {hoverCol === c && isMyTurn && !winner && board[0][c] === 0 && (
+                      <div className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="bg-slate-100 dark:bg-slate-800 p-2 rounded-card border border-slate-200 dark:border-slate-700 w-full max-w-[280px]">
+                <div className="grid grid-cols-7 gap-1.5">
+                  {board.map((row, rIdx) =>
+                    row.map((cell, cIdx) => {
+                      const winning = isWinningCell(rIdx, cIdx);
+                      return (
+                        <button
+                          key={`${rIdx}-${cIdx}`}
+                          type="button"
+                          aria-label={`Row ${rIdx + 1}, Column ${cIdx + 1}`}
+                          onClick={() => handleColumnClick(cIdx)}
+                          onMouseEnter={() => setHoverCol(cIdx)}
+                          onMouseLeave={() => setHoverCol(null)}
+                          disabled={!isMyTurn || !!winner}
+                          className={`aspect-square rounded-full transition-colors duration-150 flex items-center justify-center relative cursor-pointer ${
+                            cell === 0
+                              ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-950'
+                              : cell === 1
+                              ? 'bg-indigo-600'
+                              : 'bg-amber-500'
+                          } ${winning ? 'ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-800' : ''}`}
+                        >
+                          {winning && <Sparkles className="w-3 h-3 text-white" aria-hidden="true" />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
             </div>
-          ))}
-        </div>
+          }
+        />
 
-        <div className="bg-slate-100 dark:bg-slate-800 p-2.5 rounded-card border border-slate-200 dark:border-slate-700 w-full max-w-[300px]">
-          <div className="grid grid-cols-7 gap-1.5">
-            {board.map((row, rIdx) =>
-              row.map((cell, cIdx) => {
-                const winning = isWinningCell(rIdx, cIdx);
-                return (
-                  <button
-                    key={`${rIdx}-${cIdx}`}
-                    type="button"
-                    aria-label={`Row ${rIdx + 1}, Column ${cIdx + 1}`}
-                    onClick={() => handleColumnClick(cIdx)}
-                    onMouseEnter={() => setHoverCol(cIdx)}
-                    onMouseLeave={() => setHoverCol(null)}
-                    disabled={!isMyTurn || !!winner}
-                    className={`aspect-square rounded-full transition-colors duration-150 flex items-center justify-center relative cursor-pointer ${
-                      cell === 0
-                        ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-950'
-                        : cell === 1
-                        ? 'bg-indigo-600'
-                        : 'bg-amber-500'
-                    } ${winning ? 'ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-800' : ''}`}
-                  >
-                    {winning && <Sparkles className="w-3 h-3 text-white" aria-hidden="true" />}
-                  </button>
-                );
-              })
-            )}
-          </div>
+        {/* Accessible column drop controls */}
+        <div className="grid grid-cols-7 gap-1.5 w-full max-w-[300px]" role="group" aria-label="Drop disc in column">
+          {Array.from({ length: 7 }).map((_, cIdx) => {
+            const colFull = board[0]?.[cIdx] !== 0;
+            return (
+              <button
+                key={`drop-${cIdx}`}
+                type="button"
+                disabled={!isMyTurn || !!winner || colFull}
+                onClick={() => handleColumnClick(cIdx)}
+                aria-label={`Drop in column ${cIdx + 1}`}
+                className="py-1.5 rounded-lg glass-pill text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-indigo-500/20 disabled:opacity-35 cursor-pointer"
+              >
+                ↓ {cIdx + 1}
+              </button>
+            );
+          })}
         </div>
       </div>
 
