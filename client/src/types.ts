@@ -21,6 +21,8 @@ export interface ChatMessage {
   isSelf?: boolean;
   isSystem?: boolean;
   isIcebreaker?: boolean;
+  status?: 'sending' | 'delivered';
+  reactions?: Record<string, number>;
 }
 
 export interface ModerationWarning {

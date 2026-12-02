@@ -36,6 +36,7 @@ import {
   guessDoodleSchema,
   triggerSoundboardSchema,
   sendIcebreakerSchema,
+  messageReactionSchema,
   updateProfileSchema,
   SocketRateLimiter,
 } from './validation.js';
@@ -453,17 +454,21 @@ export function createCampusServer() {
       socket.emit('queue-left');
     });
 
-    // Chat Messaging (max 5 per 5s)
-    socket.on('message-send', async (payload: unknown) => {
+    // Chat Messaging (max 5 per 5s) with optional ack callback
+    socket.on('message-send', async (payload: unknown, ack?: (res: { ok: boolean; id?: string }) => void) => {
       const res = validateAndRateLimit(socket, 'message-send', messageSendSchema, payload, {
         max: 5,
         windowMs: 5_000,
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
 
       const session = matchmaker.getSession(socket.id);
       if (!session || !session.currentRoomId || !session.partnerSocketId) {
         socket.emit('message-error', { message: 'You are not currently in an active chat room.' });
+        if (typeof ack === 'function') ack({ ok: false });
         return;
       }
 
@@ -473,6 +478,7 @@ export function createCampusServer() {
           message: `Cooldown active: messaging paused for ${remainingSeconds}s.`,
           cooldownSeconds: remainingSeconds,
         });
+        if (typeof ack === 'function') ack({ ok: false });
         return;
       }
 
@@ -484,6 +490,7 @@ export function createCampusServer() {
       );
 
       if (!modResult.allowed) {
+        if (typeof ack === 'function') ack({ ok: false });
         if (
           modResult.severity >= 3 ||
           modResult.involvesMinors ||
@@ -532,6 +539,25 @@ export function createCampusServer() {
       socket.emit('message-sent', {
         ...messagePayload,
         isSelf: true,
+      });
+
+      if (typeof ack === 'function') ack({ ok: true, id: messagePayload.id });
+    });
+
+    socket.on('message_reaction', (payload: unknown) => {
+      const res = validateAndRateLimit(socket, 'message_reaction', messageReactionSchema, payload, {
+        max: 15,
+        windowMs: 5_000,
+      });
+      if (!res.ok) return;
+
+      const session = matchmaker.getSession(socket.id);
+      if (!session || !session.currentRoomId) return;
+
+      io.to(session.currentRoomId).emit('message_reaction', {
+        messageId: res.data.messageId,
+        emoji: res.data.emoji,
+        byPseudonym: session.pseudonym,
       });
     });
 

@@ -67,6 +67,11 @@ export const sendIcebreakerSchema = z.object({
   question: z.string().min(1).max(300),
 });
 
+export const messageReactionSchema = z.object({
+  messageId: z.string().min(1).max(64),
+  emoji: z.enum(['👍', '😂', '🔥', '🎉', '🙌']),
+});
+
 export const updateProfileSchema = z.object({
   pseudonym: z.string().min(2).max(24).optional(),
   avatarColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),

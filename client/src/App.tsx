@@ -165,9 +165,34 @@ export default function App() {
     });
 
     socket.on('message-sent', (msg: ChatMessage) => {
-      setMessages((prev) => [...prev, msg]);
+      setMessages((prev) => {
+        // Replace optimistic sending message if matching text, otherwise append
+        const idx = prev.findIndex((m) => m.isSelf && m.status === 'sending' && m.text === msg.text);
+        if (idx !== -1) {
+          const next = [...prev];
+          next[idx] = { ...msg, status: 'delivered' };
+          return next;
+        }
+        return [...prev, { ...msg, status: 'delivered' }];
+      });
       const emojis = extractWhitelistedEmojis(msg.text);
       if (emojis.length > 0) triggerEmojiBurst('message', emojis);
+    });
+
+    socket.on('message_reaction', ({ messageId, emoji }: { messageId: string; emoji: string }) => {
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== messageId) return m;
+          const prevReactions = m.reactions || {};
+          return {
+            ...m,
+            reactions: {
+              ...prevReactions,
+              [emoji]: (prevReactions[emoji] || 0) + 1,
+            },
+          };
+        })
+      );
     });
 
     socket.on('message-received', (msg: ChatMessage) => {
@@ -399,8 +424,36 @@ export default function App() {
   };
 
   const handleSendMessage = (text: string) => {
+    if (!socketRef.current || !matchData || !session) return;
+    const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: tempId,
+        senderPseudonym: session.pseudonym,
+        senderColor: session.avatarColor,
+        senderEmoji: session.avatarEmoji,
+        text,
+        timestamp: Date.now(),
+        isSelf: true,
+        status: 'sending',
+      },
+    ]);
+    socketRef.current.emit('message-send', { text }, (ack?: { ok: boolean; id?: string }) => {
+      if (ack && !ack.ok) {
+        // Remove failed optimistic message
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      } else if (ack?.ok && ack.id) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempId ? { ...m, id: ack.id!, status: 'delivered' } : m))
+        );
+      }
+    });
+  };
+
+  const handleReactMessage = (messageId: string, emoji: string) => {
     if (!socketRef.current || !matchData) return;
-    socketRef.current.emit('message-send', { text });
+    socketRef.current.emit('message_reaction', { messageId, emoji });
   };
 
   const handleSendTyping = (isTyping: boolean) => {
@@ -591,6 +644,7 @@ export default function App() {
         onJoinQueue={handleJoinQueue}
         onLeaveQueue={handleLeaveQueue}
         onSendMessage={handleSendMessage}
+        onReactMessage={handleReactMessage}
         onSendTyping={handleSendTyping}
         onSkipPartner={handleSkipPartner}
         onReportAndBlock={handleReportAndBlock}
