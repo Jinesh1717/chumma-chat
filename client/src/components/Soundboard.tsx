@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Volume2, Sparkles, Clock } from 'lucide-react';
+import { Volume2, Clock } from 'lucide-react';
 import { sounds } from '../audio/soundEngine.js';
+import { Badge } from './ui/index.js';
 
 interface SoundboardProps {
   onTriggerSound: (soundId: string) => void;
@@ -9,11 +10,11 @@ interface SoundboardProps {
 
 const SOUNDS = [
   { id: 'vine-boom', label: 'Vine Boom', emoji: '💥', desc: 'Heavy bass drop' },
-  { id: 'bruh', label: 'Bruh', emoji: '🗿', desc: 'Deep vocal drop' },
+  { id: 'bruh', label: 'Bruh', emoji: '🗿', desc: 'Vocal drop' },
   { id: 'cricket', label: 'Cricket', emoji: '🦗', desc: 'Awkward silence' },
-  { id: 'suspense', label: 'Suspense', emoji: '🎻', desc: 'Dramatic string' },
-  { id: 'badumtss', label: 'Ba-Dum-Tss', emoji: '🥁', desc: 'Punchline rimshot' },
-  { id: 'airhorn', label: 'Airhorn', emoji: '📯', desc: 'Hype celebration' },
+  { id: 'suspense', label: 'Suspense', emoji: '🎻', desc: 'Tension chord' },
+  { id: 'badumtss', label: 'Ba-Dum-Tss', emoji: '🥁', desc: 'Rimshot' },
+  { id: 'airhorn', label: 'Airhorn', emoji: '📯', desc: 'Triple blast' },
 ];
 
 export const Soundboard: React.FC<SoundboardProps> = ({ onTriggerSound, activeSoundId }) => {
@@ -31,67 +32,66 @@ export const Soundboard: React.FC<SoundboardProps> = ({ onTriggerSound, activeSo
     if (cooldownRemaining > 0) return;
     sounds.playSoundboard(soundId);
     onTriggerSound(soundId);
-    setCooldownRemaining(4.0); // 4-second debounce
+    setCooldownRemaining(4.0);
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#16060d]/80 rounded-2xl border border-rose-500/20 p-4 shadow-xl text-rose-50 select-none">
-      <div className="flex items-center justify-between pb-3 border-b border-rose-500/20 mb-3">
+    <div className="flex flex-col h-full bg-white dark:bg-slate-900 rounded-card border border-slate-200 dark:border-slate-800 p-4 select-none">
+      <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-3">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-[#ff4370] to-[#ff85a1] flex items-center justify-center text-white shadow-md shadow-rose-500/30">
-            <Volume2 className="w-4 h-4" />
+          <div className="w-7 h-7 rounded-control bg-indigo-600 text-white flex items-center justify-center">
+            <Volume2 className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="font-extrabold text-sm text-white tracking-tight">Shared Soundboard</h3>
-            <p className="text-[10px] text-rose-300">Plays synchronously for both of you</p>
+            <h3 className="font-semibold text-sm text-slate-900 dark:text-white">Soundboard</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Plays for both peers</p>
           </div>
         </div>
 
         {cooldownRemaining > 0 ? (
-          <div className="flex items-center gap-1 text-[11px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/30">
-            <Clock className="w-3 h-3 animate-spin" />
+          <Badge variant="warning">
+            <Clock className="w-3 h-3" aria-hidden="true" />
             <span>{cooldownRemaining.toFixed(1)}s</span>
-          </div>
+          </Badge>
         ) : (
-          <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/30">
-            Ready
-          </span>
+          <Badge variant="success">Ready</Badge>
         )}
       </div>
 
-      {/* 6 Grid Sound Buttons */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 flex-1 content-center">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 flex-1 content-center">
         {SOUNDS.map((snd) => {
           const isActive = activeSoundId === snd.id;
           return (
             <button
               key={snd.id}
+              type="button"
               onClick={() => handlePlay(snd.id)}
               disabled={cooldownRemaining > 0}
-              className={`p-3 rounded-2xl flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer relative overflow-hidden group ${
+              className={`p-3 rounded-control border flex flex-col items-center justify-center gap-1 text-center transition-colors duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 isActive
-                  ? 'bg-gradient-to-tr from-[#ff4370] to-[#ff85a1] text-white scale-105 shadow-lg shadow-rose-500/50'
-                  : 'bg-white/5 hover:bg-white/10 border border-rose-500/20 text-rose-100 hover:border-rose-400/40 hover:scale-[1.03]'
-              } disabled:opacity-40 disabled:hover:scale-100`}
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
+              }`}
             >
-              <span className="text-2xl group-hover:scale-125 transition-transform duration-200">
+              <span className="text-xl" aria-hidden="true">
                 {snd.emoji}
               </span>
-              <span className="font-black text-xs text-white tracking-tight">{snd.label}</span>
-              <span className="text-[9px] text-rose-300/80">{snd.desc}</span>
-
-              {/* Active Sound Ripple Glow */}
-              {isActive && (
-                <div className="absolute inset-0 border-2 border-white rounded-2xl animate-ping pointer-events-none" />
-              )}
+              <span className="font-semibold text-xs">{snd.label}</span>
+              <span
+                className={`text-[11px] ${
+                  isActive ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {snd.desc}
+              </span>
             </button>
           );
         })}
       </div>
 
-      <div className="mt-3 pt-2 border-t border-rose-500/20 text-[10px] text-center text-rose-300/60 font-medium">
-        ⚡ 4-second anti-spam delay between sound triggers
-      </div>
+      <p className="mt-3 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-center text-slate-500 dark:text-slate-400">
+        4-second cooldown between triggers
+      </p>
     </div>
   );
 };

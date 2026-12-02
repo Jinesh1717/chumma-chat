@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { LandingEntrance } from './components/LandingEntrance.js';
 import { Lounge } from './components/Lounge.js';
+import { useTheme } from './hooks/useTheme.js';
 import {
   UserSession,
   ChatMessage,
@@ -20,8 +21,10 @@ const BACKEND_URL = typeof window !== 'undefined' && window.location.port === '5
   : (typeof window !== 'undefined' ? window.location.origin : '');
 
 export default function App() {
+  const { theme, toggleTheme } = useTheme();
   const socketRef = useRef<Socket | null>(null);
   const [socketId, setSocketId] = useState<string>('');
+  const [isConnected, setIsConnected] = useState(true);
 
   // Auth & Session State
   const [session, setSession] = useState<UserSession | null>(null);
@@ -70,6 +73,7 @@ export default function App() {
     });
 
     socket.on('connect', () => {
+      setIsConnected(true);
       setSocketId(socket.id || '');
       socket.emit('auth', {
         sessionToken: session.sessionToken,
@@ -77,6 +81,10 @@ export default function App() {
         avatarColor: session.avatarColor,
         avatarEmoji: session.avatarEmoji
       });
+    });
+
+    socket.on('disconnect', () => {
+      setIsConnected(false);
     });
 
     socket.on('auth-success', (payload: { socketId: string; stats: QueueStatus }) => {
@@ -413,24 +421,28 @@ export default function App() {
     return (
       <LandingEntrance
         allowedDomain="gecidukki.ac.in"
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onAuthenticated={(newSession) => setSession(newSession)}
       />
     );
   }
 
-  // 2. High-Energy Interactive 2D Lounge
+  // 2. Clean Messenger Lounge
   return (
     <Lounge
       socketId={socketId}
       session={session}
       stats={stats}
       inQueue={inQueue}
+      isConnected={isConnected}
       matchData={matchData}
       messages={messages}
       partnerTyping={partnerTyping}
       moderationWarning={moderationWarning}
       cooldownSeconds={cooldownSeconds}
       isMuted={isMuted}
+      theme={theme}
       activeGame={activeGame}
       connect4State={connect4State}
       doodleState={doodleState}
@@ -438,6 +450,7 @@ export default function App() {
       incomingClear={incomingClear}
       gameChallenge={gameChallenge}
       activeSoundId={activeSoundId}
+      onToggleTheme={toggleTheme}
       onToggleMute={handleToggleMute}
       onJoinQueue={handleJoinQueue}
       onLeaveQueue={handleLeaveQueue}

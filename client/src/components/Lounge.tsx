@@ -1,24 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   Send,
-  Radio,
   Gamepad2,
   Volume2,
   VolumeX,
   FastForward,
   AlertOctagon,
-  Sparkles,
   ShieldCheck,
-  ShieldAlert,
   Smile,
-  X,
-  IceCream,
   Users,
   Clock,
-  Dices,
-  Flame,
-  Pencil
+  Sun,
+  Moon,
+  PanelRightClose,
+  PanelRightOpen,
+  MessageSquare,
+  Sparkles,
+  Loader2,
+  X,
 } from 'lucide-react';
 import {
   UserSession,
@@ -29,25 +28,38 @@ import {
   Connect4State,
   DoodleState,
   GameChallenge,
-  GameType
+  GameType,
 } from '../types.js';
 import { CAMPUS_ICEBREAKERS } from '../data/campusData.js';
 import { Connect4Game } from './Connect4Game.js';
 import { DoodleGame } from './DoodleGame.js';
 import { Soundboard } from './Soundboard.js';
-import { sounds } from '../audio/soundEngine.js';
+import {
+  Button,
+  IconButton,
+  Card,
+  Badge,
+  Tabs,
+  Modal,
+  Toast,
+  Skeleton,
+  Avatar,
+} from './ui/index.js';
+import { ThemeMode } from '../hooks/useTheme.js';
 
 interface LoungeProps {
   socketId: string;
   session: UserSession;
   stats: QueueStatus;
   inQueue: boolean;
+  isConnected: boolean;
   matchData: MatchData | null;
   messages: ChatMessage[];
   partnerTyping: boolean;
   moderationWarning: ModerationWarning | null;
   cooldownSeconds: number;
   isMuted: boolean;
+  theme: ThemeMode;
   activeGame: GameType;
   connect4State: Connect4State | null;
   doodleState: DoodleState | null;
@@ -55,6 +67,7 @@ interface LoungeProps {
   incomingClear: boolean;
   gameChallenge: GameChallenge | null;
   activeSoundId: string | null;
+  onToggleTheme: () => void;
   onToggleMute: () => void;
   onJoinQueue: () => void;
   onLeaveQueue: () => void;
@@ -73,21 +86,24 @@ interface LoungeProps {
   onGuessDoodle: (guessText: string) => void;
   onTriggerSoundboard: (soundId: string) => void;
   onEndGame: () => void;
+  customGameTray?: React.ReactNode;
 }
 
-const EMOJI_LIST = ['🏎️', '🎓', '⚡', '📚', '☕', '🚀', '🔥', '👀', '🎉', '💡', '❤️', '🍜'];
+const EMOJI_LIST = ['🎓', '⚡', '📚', '☕', '🚀', '🔥', '👀', '🎉', '💡', '🍜', '🏏', '🎬'];
 
 export const Lounge: React.FC<LoungeProps> = ({
   socketId,
   session,
   stats,
   inQueue,
+  isConnected,
   matchData,
   messages,
   partnerTyping,
   moderationWarning,
   cooldownSeconds,
   isMuted,
+  theme,
   activeGame,
   connect4State,
   doodleState,
@@ -95,6 +111,7 @@ export const Lounge: React.FC<LoungeProps> = ({
   incomingClear,
   gameChallenge,
   activeSoundId,
+  onToggleTheme,
   onToggleMute,
   onJoinQueue,
   onLeaveQueue,
@@ -113,16 +130,37 @@ export const Lounge: React.FC<LoungeProps> = ({
   onGuessDoodle,
   onTriggerSoundboard,
   onEndGame,
+  customGameTray,
 }) => {
   const [inputText, setInputText] = useState('');
   const [activeSideTab, setActiveSideTab] = useState<'games' | 'soundboard'>('games');
+  const [sideOpen, setSideOpen] = useState(true);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [showSkipConfirm, setShowSkipConfirm] = useState(false);
   const [rulesAccepted, setRulesAccepted] = useState(() => {
     return typeof window !== 'undefined' && localStorage.getItem('campus_rules_accepted') === 'true';
   });
   const [showRulesModal, setShowRulesModal] = useState(false);
-  const [reportReason, setReportReason] = useState('Inappropriate behavior or community guidelines violation');
+  const [reportReason, setReportReason] = useState(
+    'Inappropriate behavior or community guidelines violation'
+  );
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, partnerTyping]);
+
+  // Open mobile sheet automatically if a game starts
+  useEffect(() => {
+    if (activeGame) {
+      setSideOpen(true);
+      setMobileSheetOpen(true);
+    }
+  }, [activeGame]);
 
   const handleFindChatClick = () => {
     if (!rulesAccepted) {
@@ -140,14 +178,6 @@ export const Lounge: React.FC<LoungeProps> = ({
     setShowRulesModal(false);
     onJoinQueue();
   };
-
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Auto-scroll messages
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, partnerTyping]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value.slice(0, 500);
@@ -167,331 +197,429 @@ export const Lounge: React.FC<LoungeProps> = ({
     onSendTyping(false);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') handleSend();
-  };
-
   const handleRandomIcebreaker = () => {
     const q = CAMPUS_ICEBREAKERS[Math.floor(Math.random() * CAMPUS_ICEBREAKERS.length)];
     onSendIcebreaker(q);
   };
 
-  return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0e0307] text-rose-50 flex flex-col select-none">
-      {/* Dynamic 2D Fluid Gradient Mesh Background */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute top-[-20%] left-[-10%] w-[650px] h-[650px] rounded-full bg-gradient-to-br from-[#ff4370]/20 to-[#ff85a1]/5 blur-[120px] animate-pulse-slow" />
-        <div className="absolute bottom-[-15%] right-[-10%] w-[700px] h-[700px] rounded-full bg-gradient-to-tl from-[#9f1239]/25 to-transparent blur-[130px] animate-pulse-slow" />
-        <div className="absolute top-[40%] left-[30%] w-[500px] h-[500px] rounded-full bg-gradient-to-r from-[#ff4370]/10 to-transparent blur-[140px]" />
-        <div className="absolute inset-0 bg-[radial-gradient(rgba(255,67,112,0.08)_1px,transparent_1px)] [background-size:24px_24px] opacity-40" />
+  const lastIncomingMessage = [...messages].reverse().find((m) => !m.isSelf);
+
+  const renderSideTray = () => (
+    <div className="flex flex-col h-full">
+      <div className="p-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <Tabs
+          activeId={activeSideTab}
+          onChange={(id) => setActiveSideTab(id as 'games' | 'soundboard')}
+          items={[
+            { id: 'games', label: 'Games', icon: <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" /> },
+            { id: 'soundboard', label: 'Soundboard', icon: <Volume2 className="w-3.5 h-3.5" aria-hidden="true" /> },
+          ]}
+        />
       </div>
 
-      {/* TOP HEADER HUD */}
-      <header className="relative z-20 px-4 py-3 bg-[#16060d]/75 backdrop-blur-md border-b border-rose-500/20 flex items-center justify-between gap-3 shrink-0">
-        {/* Left: User Identity Badge */}
-        <div className="flex items-center gap-2.5">
-          <div
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-lg shadow-md border border-white/20 shrink-0"
-            style={{ backgroundColor: session.avatarColor }}
-          >
-            {session.avatarEmoji || '🐱'}
-          </div>
-          <div>
+      <div className="flex-1 p-3 overflow-y-auto">
+        {activeSideTab === 'games' ? (
+          activeGame === 'connect4' ? (
+            <Connect4Game
+              socketId={socketId}
+              myPseudonym={session.pseudonym}
+              partnerPseudonym={matchData?.partnerPseudonym || 'Peer'}
+              connect4State={connect4State}
+              onMakeMove={onMakeConnect4Move}
+              onRematch={() => onChallengeGame('connect4')}
+              onCloseGame={onEndGame}
+            />
+          ) : activeGame === 'doodle' ? (
+            <DoodleGame
+              doodleState={doodleState}
+              onSendStroke={onSendDoodleStroke}
+              onClearCanvas={onClearDoodleCanvas}
+              onGuess={onGuessDoodle}
+              onCloseGame={onEndGame}
+              incomingStroke={incomingStroke}
+              incomingClear={incomingClear}
+            />
+          ) : customGameTray ? (
+            customGameTray
+          ) : (
+            <div className="space-y-3">
+              <div className="text-center py-2">
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Play a mini-game
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Challenge {matchData?.partnerPseudonym}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onChallengeGame('connect4')}
+                className="w-full p-3.5 rounded-card bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-left transition-colors cursor-pointer flex items-center gap-3"
+              >
+                <span className="text-2xl" aria-hidden="true">🔴</span>
+                <div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Connect-4
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Turn-based 7×6 grid
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onChallengeGame('doodle')}
+                className="w-full p-3.5 rounded-card bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-left transition-colors cursor-pointer flex items-center gap-3"
+              >
+                <span className="text-2xl" aria-hidden="true">🎨</span>
+                <div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Quick Doodle
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Draw & guess campus prompts
+                  </div>
+                </div>
+              </button>
+            </div>
+          )
+        ) : (
+          <Soundboard onTriggerSound={onTriggerSoundboard} activeSoundId={activeSoundId} />
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="w-screen h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+      {/* Screen-reader live region for incoming messages */}
+      <div className="sr-only" aria-live="polite">
+        {lastIncomingMessage ? `${lastIncomingMessage.senderPseudonym}: ${lastIncomingMessage.text}` : ''}
+      </div>
+
+      {/* Reconnect Toast */}
+      {!isConnected && (
+        <div className="fixed bottom-4 left-4 z-50">
+          <Toast variant="warning" message="Connection lost. Reconnecting to Campus Lounge..." />
+        </div>
+      )}
+
+      {/* SLIM TOP BAR */}
+      <header className="px-4 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        {/* User badge */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Avatar emoji={session.avatarEmoji} label="Your avatar" />
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-extrabold text-sm text-white tracking-tight">
+              <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
                 {session.pseudonym}
               </span>
-              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200 text-[10px] font-mono font-bold border border-rose-400/30">
-                <ShieldCheck className="w-3 h-3 text-rose-300" />
+              <Badge variant="accent" className="hidden sm:inline-flex">
                 @{session.allowedDomain}
-              </span>
+              </Badge>
             </div>
-            <div className="text-[11px] text-rose-300/80 font-medium flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Campus Lounge Online</span>
-            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {matchData ? 'In active chat' : inQueue ? 'Finding someone...' : 'Ready'}
+            </p>
           </div>
         </div>
 
-        {/* Center: Live Presence Stats */}
-        <div className="hidden md:flex items-center gap-4 px-4 py-1.5 rounded-2xl bg-white/5 border border-rose-500/20 text-xs">
-          <div className="flex items-center gap-1.5 text-rose-200">
-            <Users className="w-3.5 h-3.5 text-rose-400" />
-            <span className="font-bold text-white">{stats.onlineCount}</span>
-            <span className="text-rose-300/70">Online</span>
-          </div>
-          <div className="h-3 w-px bg-rose-500/30" />
-          <div className="flex items-center gap-1.5 text-rose-200">
-            <Radio className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-            <span className="font-bold text-white">{stats.queueCount}</span>
-            <span className="text-rose-300/70">In Queue</span>
-          </div>
-          <div className="h-3 w-px bg-rose-500/30" />
-          <div className="flex items-center gap-1.5 text-rose-200">
-            <Flame className="w-3.5 h-3.5 text-[#ff4370]" />
-            <span className="font-bold text-white">{stats.activeChatsCount}</span>
-            <span className="text-rose-300/70">Active Pairs</span>
-          </div>
+        {/* Live Counters */}
+        <div className="hidden lg:flex items-center gap-4 px-3 py-1 rounded-control bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
+          <span className="flex items-center gap-1.5">
+            <Users className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <strong className="text-slate-900 dark:text-white">{stats.onlineCount}</strong> online
+          </span>
+          <span className="h-3 w-px bg-slate-300 dark:bg-slate-700" />
+          <span>
+            <strong className="text-slate-900 dark:text-white">{stats.queueCount}</strong> in queue
+          </span>
+          <span className="h-3 w-px bg-slate-300 dark:bg-slate-700" />
+          <span>
+            <strong className="text-slate-900 dark:text-white">{stats.activeChatsCount}</strong> active chats
+          </span>
         </div>
 
-        {/* Right: Actions */}
+        {/* Actions */}
         <div className="flex items-center gap-2">
-          {/* Icebreaker button */}
           {matchData && (
-            <motion.button
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.96 }}
-              onClick={handleRandomIcebreaker}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-rose-500/20 hover:from-amber-500/30 hover:to-rose-500/30 border border-amber-500/30 text-amber-200 text-xs font-bold transition-all cursor-pointer"
-            >
-              <span>🧊</span>
+            <Button variant="secondary" size="sm" onClick={handleRandomIcebreaker}>
+              <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
               <span className="hidden sm:inline">Break the Ice</span>
-            </motion.button>
+            </Button>
           )}
 
-          {/* Sound Toggle */}
-          <button
-            onClick={onToggleMute}
-            title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-            className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-rose-500/20 text-rose-200 hover:text-white transition-colors cursor-pointer"
+          <IconButton
+            label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            onClick={onToggleTheme}
           >
-            {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-rose-300" />}
-          </button>
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </IconButton>
 
-          {/* Hop in queue if idle */}
+          <IconButton
+            label={isMuted ? 'Unmute audio' : 'Mute audio'}
+            onClick={onToggleMute}
+          >
+            {isMuted ? (
+              <VolumeX className="w-4 h-4 text-red-600 dark:text-red-400" />
+            ) : (
+              <Volume2 className="w-4 h-4" />
+            )}
+          </IconButton>
+
+          {matchData && (
+            <>
+              <IconButton
+                label={sideOpen ? 'Collapse side panel' : 'Expand side panel'}
+                onClick={() => setSideOpen((prev) => !prev)}
+                className="hidden md:inline-flex"
+              >
+                {sideOpen ? (
+                  <PanelRightClose className="w-4 h-4" />
+                ) : (
+                  <PanelRightOpen className="w-4 h-4" />
+                )}
+              </IconButton>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setMobileSheetOpen(true)}
+                className="md:hidden"
+              >
+                <Gamepad2 className="w-4 h-4" aria-hidden="true" />
+                <span>Play</span>
+              </Button>
+            </>
+          )}
+
           {!inQueue && !matchData && (
-            <button
-              onClick={handleFindChatClick}
-              className="px-4 py-2 rounded-xl font-black text-xs bg-gradient-to-r from-[#ff4370] to-[#ff85a1] hover:opacity-90 text-white shadow-lg shadow-rose-500/30 transition-all cursor-pointer"
-            >
+            <Button size="sm" onClick={handleFindChatClick}>
               Find a chat
-            </button>
+            </Button>
           )}
         </div>
       </header>
 
-      {/* MAIN BODY AREA */}
-      <div className="relative z-10 flex-1 flex flex-col md:flex-row overflow-hidden p-3 sm:p-4 gap-3 sm:gap-4">
-        {/* 1. RADAR QUEUE SCREEN (When looking for match) */}
-        <AnimatePresence>
-          {inQueue && !matchData && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 z-40 bg-[#0d0106]/80 backdrop-blur-md flex items-center justify-center p-4"
-            >
-              <div className="p-8 rounded-3xl bg-[#1a080f]/90 border border-rose-500/30 max-w-sm w-full text-center shadow-2xl relative">
-                {/* High-Energy Pulsing Radar Circles */}
-                <div className="relative w-40 h-40 mx-auto mb-6 flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full border-2 border-[#ff4370]/40 animate-ping" />
-                  <div className="absolute inset-3 rounded-full border border-[#ff85a1]/50 animate-pulse" />
-                  <div className="absolute inset-8 rounded-full border border-rose-400/40" />
-                  <div className="relative z-10 w-16 h-16 rounded-2xl bg-gradient-to-tr from-[#ff4370] to-[#ff85a1] flex items-center justify-center text-white shadow-xl shadow-rose-500/40">
-                    <Radio className="w-8 h-8 animate-pulse" />
-                  </div>
-                </div>
-
-                <h3 className="text-lg font-black text-white mb-1">Scanning Campus Lounge</h3>
-                <p className="text-xs text-rose-300/80 mb-6 leading-relaxed font-medium">
-                  Connecting to another verified student from your campus...
+      {/* MAIN CONTENT */}
+      <main className="flex-1 flex overflow-hidden p-3 sm:p-4 gap-4 relative">
+        {/* CALM QUEUE STATE */}
+        {inQueue && !matchData && (
+          <div className="flex-1 flex items-center justify-center">
+            <Card className="max-w-sm w-full text-center space-y-4">
+              <div className="w-12 h-12 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
+                <Loader2 className="w-6 h-6 animate-spin" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Finding someone...
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Matching you with a verified student from your campus.
                 </p>
-
-                <button
-                  onClick={onLeaveQueue}
-                  className="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 border border-rose-500/30 text-rose-200 transition-colors cursor-pointer"
-                >
-                  Cancel Matchmaking
-                </button>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* 2. IDLE WELCOME SCREEN (When not matched and not in queue) */}
-        {!inQueue && !matchData && (
-          <div className="flex-1 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="p-8 rounded-3xl bg-[#16060d]/80 backdrop-blur-xl border border-rose-500/25 max-w-md w-full text-center shadow-2xl"
-            >
-              <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-tr from-[#ff4370] to-[#ff85a1] flex items-center justify-center text-3xl shadow-xl shadow-rose-500/30">
-                {session.avatarEmoji || '🎮'}
+              <div className="space-y-2 pt-2">
+                <Skeleton className="h-3 w-3/4 mx-auto" />
+                <Skeleton className="h-3 w-1/2 mx-auto" />
               </div>
-
-              <h2 className="text-xl font-black text-white mb-1">Welcome to Campus Lounge</h2>
-              <p className="text-xs text-rose-300/80 mb-6 leading-relaxed">
-                Connect with random peers from your college, play real-time Doodle & Connect-4 mini-games, and trigger funny shared soundboard memes!
-              </p>
-
-              <button
-                onClick={handleFindChatClick}
-                className="w-full py-3.5 px-6 rounded-2xl font-black text-sm bg-gradient-to-r from-[#ff4370] via-[#ff5c8a] to-[#ff85a1] hover:opacity-95 text-white shadow-xl shadow-rose-500/35 transition-all cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Radio className="w-4 h-4 animate-pulse" />
-                <span>Find a chat</span>
-              </button>
-            </motion.div>
+              <Button variant="secondary" className="w-full" onClick={onLeaveQueue}>
+                Cancel
+              </Button>
+            </Card>
           </div>
         )}
 
-        {/* 3. ACTIVE CHAT & MINI-GAMES SPLIT LAYOUT */}
+        {/* IDLE STATE */}
+        {!inQueue && !matchData && (
+          <div className="flex-1 flex items-center justify-center">
+            <Card className="max-w-md w-full text-center space-y-4">
+              <Avatar emoji={session.avatarEmoji} size="lg" className="mx-auto" />
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+                  Welcome, {session.pseudonym}
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+                  Start an anonymous text chat with a fellow student, play quick mini-games, or share a soundboard reaction.
+                </p>
+              </div>
+              <Button size="lg" className="w-full" onClick={handleFindChatClick}>
+                <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                <span>Find a chat</span>
+              </Button>
+            </Card>
+          </div>
+        )}
+
+        {/* ACTIVE CHAT + SIDE PANEL */}
         {matchData && (
           <>
-            {/* LEFT COLUMN: CHAT WINDOW (60% Desktop) */}
-            <div className="flex-1 flex flex-col h-full rounded-2xl bg-[#16060d]/85 backdrop-blur-xl border border-rose-500/25 shadow-2xl overflow-hidden min-w-0">
-              {/* Chat Header: Peer Profile & Safety Controls */}
-              <div className="px-4 py-3 bg-[#1c0812]/80 border-b border-rose-500/20 flex items-center justify-between gap-3 shrink-0">
+            {/* Chat Pane */}
+            <section
+              aria-label="Chat conversation"
+              className="flex-1 flex flex-col h-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-card shadow-card overflow-hidden min-w-0"
+            >
+              {/* Peer Header */}
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="w-9 h-9 rounded-xl flex items-center justify-center text-lg shadow-md border border-white/20 shrink-0"
-                    style={{ backgroundColor: matchData.partnerColor }}
-                  >
-                    {matchData.partnerEmoji || '🏎️'}
-                  </div>
+                  <Avatar emoji={matchData.partnerEmoji || '🦉'} label="Peer avatar" />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-extrabold text-sm text-white truncate">
+                      <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
                         {matchData.partnerPseudonym}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[9px] font-bold border border-emerald-500/30">
-                        Verified
-                      </span>
+                      <Badge variant="success">Verified</Badge>
                     </div>
-                    <p className="text-[10px] text-rose-300/70 truncate">Anonymous Peer</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Anonymous peer</p>
                   </div>
                 </div>
 
-                {/* Safety Action Toolbar */}
-                <div className="flex items-center gap-1.5">
-                  <button
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={onUncomfortableLeave}
                     title="End chat immediately without penalty"
-                    className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-rose-500/20 text-rose-200 hover:text-white text-xs font-semibold transition-all cursor-pointer"
                   >
                     I&apos;m uncomfortable
-                  </button>
-
-                  <button
-                    onClick={onSkipPartner}
-                    title="Skip to next peer (ESC)"
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-rose-500/20 text-rose-200 hover:text-white text-xs font-bold transition-all cursor-pointer"
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setShowSkipConfirm(true)}
                   >
-                    <FastForward className="w-3.5 h-3.5 text-[#ff85a1]" />
+                    <FastForward className="w-3.5 h-3.5" aria-hidden="true" />
                     <span className="hidden sm:inline">Next (ESC)</span>
-                  </button>
-
-                  <button
+                  </Button>
+                  <IconButton
+                    label="Report and block peer"
+                    variant="danger"
                     onClick={() => setShowReportModal(true)}
-                    title="Report & permanently block peer"
-                    className="p-1.5 rounded-xl bg-red-950/40 hover:bg-red-900/50 border border-red-500/30 text-red-300 hover:text-white transition-colors cursor-pointer"
                   >
                     <AlertOctagon className="w-4 h-4" />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
 
-              {/* Game Challenge Notification Pill */}
+              {/* Game Challenge Banner */}
               {gameChallenge && (
-                <div className="mx-4 mt-3 p-3 rounded-2xl bg-gradient-to-r from-[#ff4370]/20 to-[#ff85a1]/20 border border-rose-400/40 flex items-center justify-between gap-3 text-xs">
+                <div className="mx-4 mt-3 p-3 rounded-control bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between gap-3 text-xs">
+                  <span className="text-slate-800 dark:text-slate-200">
+                    <strong>{gameChallenge.challengerPseudonym}</strong> invited you to play{' '}
+                    <strong className="uppercase">{gameChallenge.gameType}</strong>
+                  </span>
                   <div className="flex items-center gap-2">
-                    <Gamepad2 className="w-4 h-4 text-[#ff85a1] animate-bounce" />
-                    <span>
-                      <strong className="text-white">{gameChallenge.challengerPseudonym}</strong> challenged you to{' '}
-                      <strong className="text-[#ff85a1] uppercase">{gameChallenge.gameType}</strong>!
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={onDeclineGame}
-                      className="px-2.5 py-1 rounded-lg bg-white/10 text-rose-200 font-bold hover:bg-white/20 transition-colors"
-                    >
+                    <Button variant="secondary" size="sm" onClick={onDeclineGame}>
                       Decline
-                    </button>
-                    <button
-                      onClick={() => onAcceptGame(gameChallenge.gameType)}
-                      className="px-3 py-1 rounded-lg bg-[#ff4370] text-white font-bold hover:bg-[#ff5c8a] shadow-md shadow-rose-500/30 transition-colors"
-                    >
-                      Accept!
-                    </button>
+                    </Button>
+                    <Button size="sm" onClick={() => onAcceptGame(gameChallenge.gameType)}>
+                      Accept
+                    </Button>
                   </div>
                 </div>
               )}
 
-              {/* Moderation Warning Toast */}
+              {/* Moderation Warning Banner */}
               {moderationWarning && (
-                <div className="mx-4 mt-3 p-3 rounded-2xl bg-red-950/80 border border-red-500/40 text-red-100 text-xs animate-shake">
-                  <div className="flex items-start gap-2">
-                    <ShieldAlert className="w-4 h-4 text-red-300 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-red-200">Campus Safety Filter</p>
-                      <p className="text-rose-100 mt-0.5 leading-relaxed">{moderationWarning.message}</p>
-                      {moderationWarning.infractionCount && moderationWarning.infractionCount > 0 && (
-                        <p className="text-[11px] text-rose-300 font-semibold mt-1">
-                          Infraction notice: {moderationWarning.infractionCount}/3 (3 strikes triggers a 30s pause).
-                        </p>
-                      )}
-                    </div>
-                  </div>
+                <div className="mx-4 mt-3">
+                  <Toast
+                    variant="warning"
+                    title="Community safety notice"
+                    message={
+                      moderationWarning.infractionCount
+                        ? `${moderationWarning.message} (Strike ${moderationWarning.infractionCount}/3)`
+                        : moderationWarning.message
+                    }
+                  />
                 </div>
               )}
 
               {/* Messages Thread */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                <div className="p-3 rounded-2xl bg-white/5 border border-rose-500/15 text-center text-xs text-rose-300/80">
-                  <p className="font-bold text-white mb-0.5">🔒 100% Anonymous & Secure</p>
-                  <p>Messages are strictly text-only. Gender queries, personal phone numbers, and handles are prohibited.</p>
+              <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                {/* Day Divider */}
+                <div className="flex items-center justify-center my-2">
+                  <span className="px-2.5 py-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 rounded-full">
+                    Today
+                  </span>
                 </div>
 
-                {messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'}`}
-                  >
-                    <div className="flex items-center gap-1.5 mb-1 px-1 text-[10px] text-rose-300/70">
-                      <span className="font-bold text-white">
-                        {msg.isSelf ? 'You' : msg.senderPseudonym}
-                      </span>
-                      <span>•</span>
-                      <span>
-                        {new Date(msg.timestamp).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
-                      </span>
-                    </div>
+                {messages.length === 0 && (
+                  <p className="text-center text-xs text-slate-500 dark:text-slate-400 py-4">
+                    Say hello or click Break the Ice to start the conversation.
+                  </p>
+                )}
 
+                {messages.map((msg, idx) => {
+                  const prev = messages[idx - 1];
+                  const isGrouped =
+                    prev &&
+                    prev.isSelf === msg.isSelf &&
+                    prev.senderPseudonym === msg.senderPseudonym &&
+                    !msg.isSystem &&
+                    !prev.isSystem &&
+                    msg.timestamp - prev.timestamp < 60_000;
+
+                  if (msg.isSystem) {
+                    return (
+                      <div key={msg.id} className="text-center py-1">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/70 px-3 py-1 rounded-full">
+                          {msg.text}
+                        </span>
+                      </div>
+                    );
+                  }
+
+                  return (
                     <div
-                      className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words shadow-md ${
-                        msg.isIcebreaker
-                          ? 'bg-gradient-to-r from-amber-500/30 to-rose-500/30 border border-amber-400/40 text-amber-100 font-medium'
-                          : msg.isSelf
-                          ? 'bg-gradient-to-r from-[#ff4370] to-[#ff6b93] text-white rounded-tr-none shadow-rose-950/40'
-                          : 'bg-white text-rose-950 font-medium rounded-tl-none shadow-md border border-rose-200'
+                      key={msg.id}
+                      className={`flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'} ${
+                        isGrouped ? 'mt-0.5' : 'mt-3'
                       }`}
                     >
-                      <span>{msg.text}</span>
-                      {msg.isIcebreaker && (
-                        <button
-                          type="button"
-                          onClick={handleRandomIcebreaker}
-                          className="block mt-1.5 text-[11px] font-bold text-amber-200 hover:text-white underline cursor-pointer"
-                        >
-                          Skip this icebreaker
-                        </button>
+                      {!isGrouped && (
+                        <div className="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                            {msg.isSelf ? 'You' : msg.senderPseudonym}
+                          </span>
+                          <span>
+                            {new Date(msg.timestamp).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
                       )}
-                    </div>
-                  </div>
-                ))}
 
-                {/* Partner Bouncy Soundwave Typing Indicator */}
+                      <div
+                        className={`max-w-[80%] px-3.5 py-2 rounded-card text-sm leading-relaxed break-words ${
+                          msg.isIcebreaker
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-950 dark:text-amber-100'
+                            : msg.isSelf
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <span>{msg.text}</span>
+                        {msg.isIcebreaker && (
+                          <button
+                            type="button"
+                            onClick={handleRandomIcebreaker}
+                            className="block mt-1 text-xs font-semibold underline opacity-80 hover:opacity-100 cursor-pointer"
+                          >
+                            Skip this icebreaker
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
                 {partnerTyping && (
-                  <div className="flex items-center gap-2 text-xs text-rose-300 italic px-2 py-1">
-                    <span className="flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#ff4370] animate-bounce [animation-delay:-0.3s]" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#ff4370] animate-bounce [animation-delay:-0.15s]" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#ff4370] animate-bounce" />
+                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 px-1 pt-2">
+                    <span className="flex items-center gap-1" aria-hidden="true">
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:-0.3s]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:-0.15s]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" />
                     </span>
                     <span>{matchData.partnerPseudonym} is typing...</span>
                   </div>
@@ -500,27 +628,24 @@ export const Lounge: React.FC<LoungeProps> = ({
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Cooldown Lock Screen */}
               {cooldownSeconds > 0 && (
-                <div className="p-3 bg-red-950/80 border-t border-red-500/40 text-center text-xs text-rose-100 flex items-center justify-center gap-2">
-                  <Clock className="w-4 h-4 text-rose-300 animate-spin" />
-                  <span>
-                    Cooldown active: Messaging paused for <strong>{cooldownSeconds}s</strong>.
-                  </span>
+                <div className="px-4 py-2 bg-red-50 dark:bg-red-950/50 border-t border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-200 flex items-center justify-center gap-2">
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Cooldown active: messaging paused for {cooldownSeconds}s.</span>
                 </div>
               )}
 
-              {/* Emoji Picker Row */}
               {showEmojiPicker && (
-                <div className="px-4 py-2 bg-[#1c0812] border-t border-rose-500/20 flex items-center gap-2 overflow-x-auto">
+                <div className="px-4 py-2 bg-slate-50 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto">
                   {EMOJI_LIST.map((emoji) => (
                     <button
                       key={emoji}
+                      type="button"
                       onClick={() => {
                         setInputText((prev) => (prev + emoji).slice(0, 500));
                         setShowEmojiPicker(false);
                       }}
-                      className="text-lg p-1 hover:scale-125 transition-transform cursor-pointer"
+                      className="text-lg p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-control cursor-pointer"
                     >
                       {emoji}
                     </button>
@@ -528,251 +653,170 @@ export const Lounge: React.FC<LoungeProps> = ({
                 </div>
               )}
 
-              {/* Message Input Box */}
-              <div className="p-3 border-t border-rose-500/20 bg-[#16060d]">
+              {/* Message Composer */}
+              <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                 <div className="flex items-center gap-2">
-                  <button
+                  <IconButton
+                    label="Insert emoji"
                     onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                    type="button"
-                    title="Insert Emoji"
-                    className="p-2 rounded-xl text-rose-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                   >
-                    <Smile className="w-5 h-5" />
-                  </button>
+                    <Smile className="w-4 h-4" />
+                  </IconButton>
 
                   <div className="relative flex-1">
                     <input
                       type="text"
+                      aria-label="Message input"
                       placeholder={
                         cooldownSeconds > 0
                           ? `Cooldown active (${cooldownSeconds}s)...`
-                          : 'Type a message in the lounge...'
+                          : 'Write a message...'
                       }
                       value={inputText}
                       disabled={cooldownSeconds > 0}
                       onChange={handleInputChange}
-                      onKeyDown={handleKeyDown}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSend();
+                      }}
                       maxLength={500}
-                      className="w-full px-4 py-2.5 text-sm rounded-xl bg-white/5 border border-rose-500/30 text-white placeholder-rose-300/40 focus:outline-none focus:border-[#ff4370] transition-all disabled:opacity-50"
+                      className="w-full px-3 py-2 pr-14 text-sm rounded-control bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 disabled:opacity-50"
                     />
-                    <span className="absolute right-3 top-2.5 text-[10px] text-rose-400 font-mono">
+                    <span className="absolute right-3 top-2.5 text-[11px] text-slate-400 font-mono">
                       {inputText.length}/500
                     </span>
                   </div>
 
-                  <button
-                    onClick={handleSend}
+                  <IconButton
+                    label="Send message"
+                    variant="primary"
                     disabled={!inputText.trim() || cooldownSeconds > 0}
-                    className="p-2.5 rounded-xl bg-gradient-to-r from-[#ff4370] to-[#ff85a1] hover:opacity-90 text-white font-bold transition-all disabled:opacity-30 disabled:hover:scale-100 hover:scale-105 shadow-md shadow-rose-500/30 cursor-pointer"
+                    onClick={handleSend}
                   >
                     <Send className="w-4 h-4" />
-                  </button>
+                  </IconButton>
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* RIGHT COLUMN: MINI-GAMES & SOUNDBOARD TRAY (40% Desktop) */}
-            <div className="w-full md:w-[380px] lg:w-[420px] flex flex-col h-full rounded-2xl bg-[#16060d]/85 backdrop-blur-xl border border-rose-500/25 shadow-2xl overflow-hidden shrink-0">
-              {/* Tabs Switcher: Games vs Soundboard */}
-              <div className="p-2 bg-[#1c0812]/80 border-b border-rose-500/20 flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => setActiveSideTab('games')}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    activeSideTab === 'games'
-                      ? 'bg-gradient-to-r from-[#ff4370] to-[#ff85a1] text-white shadow-md shadow-rose-500/30'
-                      : 'bg-white/5 hover:bg-white/10 text-rose-300'
-                  }`}
-                >
-                  <Gamepad2 className="w-4 h-4" />
-                  <span>Mini-Games</span>
-                </button>
+            {/* Desktop Collapsible Side Panel */}
+            {sideOpen && (
+              <aside
+                aria-label="Games and soundboard"
+                className="hidden md:flex w-[360px] lg:w-[400px] flex-col h-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-card shadow-card overflow-hidden shrink-0"
+              >
+                {renderSideTray()}
+              </aside>
+            )}
 
-                <button
-                  onClick={() => setActiveSideTab('soundboard')}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                    activeSideTab === 'soundboard'
-                      ? 'bg-gradient-to-r from-[#ff4370] to-[#ff85a1] text-white shadow-md shadow-rose-500/30'
-                      : 'bg-white/5 hover:bg-white/10 text-rose-300'
-                  }`}
-                >
-                  <Volume2 className="w-4 h-4" />
-                  <span>Soundboard</span>
-                </button>
+            {/* Mobile Bottom Sheet */}
+            {mobileSheetOpen && (
+              <div className="md:hidden fixed inset-0 z-40 bg-slate-950/50 flex flex-col justify-end">
+                <div className="bg-white dark:bg-slate-900 rounded-t-card border-t border-slate-200 dark:border-slate-800 h-[75vh] flex flex-col overflow-hidden">
+                  <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Games & Soundboard
+                    </span>
+                    <IconButton label="Close tray" onClick={() => setMobileSheetOpen(false)}>
+                      <X className="w-4 h-4" />
+                    </IconButton>
+                  </div>
+                  <div className="flex-1 overflow-hidden">{renderSideTray()}</div>
+                </div>
               </div>
-
-              {/* Tray Content */}
-              <div className="flex-1 p-3 overflow-y-auto">
-                {activeSideTab === 'games' ? (
-                  activeGame === 'connect4' ? (
-                    <Connect4Game
-                      socketId={socketId}
-                      myPseudonym={session.pseudonym}
-                      partnerPseudonym={matchData.partnerPseudonym}
-                      connect4State={connect4State}
-                      onMakeMove={onMakeConnect4Move}
-                      onRematch={() => onChallengeGame('connect4')}
-                      onCloseGame={onEndGame}
-                    />
-                  ) : activeGame === 'doodle' ? (
-                    <DoodleGame
-                      doodleState={doodleState}
-                      onSendStroke={onSendDoodleStroke}
-                      onClearCanvas={onClearDoodleCanvas}
-                      onGuess={onGuessDoodle}
-                      onCloseGame={onEndGame}
-                      incomingStroke={incomingStroke}
-                      incomingClear={incomingClear}
-                    />
-                  ) : (
-                    /* Mini-Game Selection Menu */
-                    <div className="flex flex-col h-full justify-center p-2 space-y-3">
-                      <div className="text-center mb-2">
-                        <h4 className="text-sm font-black text-white">Challenge Your Peer</h4>
-                        <p className="text-[11px] text-rose-300/70">Pick a game to challenge {matchData.partnerPseudonym}</p>
-                      </div>
-
-                      {/* Connect-4 Card */}
-                      <motion.button
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => onChallengeGame('connect4')}
-                        className="p-4 rounded-2xl bg-gradient-to-r from-white/5 to-white/10 hover:border-rose-400/50 border border-rose-500/20 text-left transition-all cursor-pointer group shadow-lg"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-[#ff4370] to-[#ff85a1] flex items-center justify-center text-2xl shadow-md group-hover:scale-110 transition-transform">
-                            🔴
-                          </div>
-                          <div className="flex-1">
-                            <h5 className="font-black text-sm text-white group-hover:text-[#ff85a1] transition-colors">
-                              Connect-4 Blitz
-                            </h5>
-                            <p className="text-[11px] text-rose-300/80">Turn-based 7x6 drop grid. Connect 4 to win!</p>
-                          </div>
-                        </div>
-                      </motion.button>
-
-                      {/* Quick Doodle Card */}
-                      <motion.button
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => onChallengeGame('doodle')}
-                        className="p-4 rounded-2xl bg-gradient-to-r from-white/5 to-white/10 hover:border-rose-400/50 border border-rose-500/20 text-left transition-all cursor-pointer group shadow-lg"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-amber-500 to-rose-500 flex items-center justify-center text-2xl shadow-md group-hover:scale-110 transition-transform">
-                            🎨
-                          </div>
-                          <div className="flex-1">
-                            <h5 className="font-black text-sm text-white group-hover:text-amber-300 transition-colors">
-                              Real-Time Quick Doodle
-                            </h5>
-                            <p className="text-[11px] text-rose-300/80">Canvas Pictionary with funny college prompts!</p>
-                          </div>
-                        </div>
-                      </motion.button>
-                    </div>
-                  )
-                ) : (
-                  /* Soundboard Tab */
-                  <Soundboard onTriggerSound={onTriggerSoundboard} activeSoundId={activeSoundId} />
-                )}
-              </div>
-            </div>
+            )}
           </>
         )}
-      </div>
+      </main>
 
-      {/* FIRST-TIME COMMUNITY RULES MODAL */}
-      {showRulesModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="p-6 rounded-3xl bg-[#1a080f] border border-rose-500/30 max-w-sm w-full text-rose-50 shadow-2xl">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-300 flex items-center justify-center mx-auto mb-4">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <h3 className="text-base font-black text-center text-white mb-2">
-              Campus Community Rules
-            </h3>
-            <ul className="text-xs text-rose-200/90 space-y-2 mb-5 list-disc pl-4">
-              <li>Be kind and respectful to fellow students.</li>
-              <li>Do not share or ask for personal info, phone numbers, or social handles.</li>
-              <li>No sexual, explicit, or harassing talk.</li>
-              <li>Violations trigger automatic chat termination and account bans.</li>
-            </ul>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowRulesModal(false)}
-                className="flex-1 py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-rose-200 transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleAcceptRules}
-                className="flex-1 py-2 px-3 rounded-xl bg-[#ff4370] hover:bg-[#ff5c8a] text-xs font-bold text-white shadow-lg transition-colors cursor-pointer"
-              >
-                I Agree, Find a chat
-              </button>
-            </div>
-          </div>
+      {/* COMMUNITY RULES MODAL */}
+      <Modal
+        open={showRulesModal}
+        onClose={() => setShowRulesModal(false)}
+        title="Campus Community Rules"
+      >
+        <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-2 mb-5 list-disc pl-4">
+          <li>Be kind and respectful to fellow students.</li>
+          <li>Never share or ask for personal info, phone numbers, or social handles.</li>
+          <li>No sexual, explicit, or harassing talk.</li>
+          <li>Violations lead to immediate chat termination and account bans.</li>
+        </ul>
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="secondary" onClick={() => setShowRulesModal(false)}>
+            Cancel
+          </Button>
+          <Button onClick={handleAcceptRules}>I Agree, Find a chat</Button>
         </div>
-      )}
+      </Modal>
+
+      {/* NEXT / SKIP CONFIRMATION MODAL */}
+      <Modal
+        open={showSkipConfirm}
+        onClose={() => setShowSkipConfirm(false)}
+        title="Leave current chat?"
+      >
+        <p className="text-xs text-slate-600 dark:text-slate-300 mb-5">
+          This will end your chat with {matchData?.partnerPseudonym} and find a new conversation.
+        </p>
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="secondary" onClick={() => setShowSkipConfirm(false)}>
+            Stay
+          </Button>
+          <Button
+            onClick={() => {
+              setShowSkipConfirm(false);
+              onSkipPartner();
+            }}
+          >
+            Find next chat
+          </Button>
+        </div>
+      </Modal>
 
       {/* REPORT & BLOCK MODAL */}
-      {showReportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="p-6 rounded-3xl bg-[#1a080f] border border-red-500/40 max-w-sm w-full text-rose-50 shadow-2xl">
-            <div className="w-12 h-12 rounded-2xl bg-red-600/20 border border-red-500/40 text-red-400 flex items-center justify-center mx-auto mb-4">
-              <AlertOctagon className="w-6 h-6" />
-            </div>
-
-            <h3 className="text-base font-black text-center text-white mb-1">
-              Report & Block Stranger
-            </h3>
-            <p className="text-xs text-rose-300/80 text-center mb-4 leading-relaxed">
-              This immediately terminates the room and permanently prevents you from ever matching again.
-            </p>
-
-            <div className="mb-4">
-              <label className="block text-xs font-bold text-rose-300 mb-1.5">Reason</label>
-              <select
-                value={reportReason}
-                onChange={(e) => setReportReason(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl bg-white/10 border border-rose-500/30 text-white focus:outline-none"
-              >
-                <option value="Inappropriate behavior or harassment" className="bg-[#1a080f]">
-                  Inappropriate behavior or harassment
-                </option>
-                <option value="Attempted contact detail / handle solicitation" className="bg-[#1a080f]">
-                  Attempted contact / handle solicitation
-                </option>
-                <option value="Demographic or gender interrogation" className="bg-[#1a080f]">
-                  Demographic or gender interrogation
-                </option>
-                <option value="Spam or advertising" className="bg-[#1a080f]">
-                  Spam or advertising
-                </option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowReportModal(false)}
-                className="flex-1 py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-rose-200 transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  setShowReportModal(false);
-                  onReportAndBlock(reportReason);
-                }}
-                className="flex-1 py-2 px-3 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white shadow-lg shadow-red-600/30 transition-colors cursor-pointer"
-              >
-                Block & Terminate
-              </button>
-            </div>
-          </div>
+      <Modal
+        open={showReportModal}
+        onClose={() => setShowReportModal(false)}
+        title="Report & Block"
+      >
+        <p className="text-xs text-slate-600 dark:text-slate-300 mb-4">
+          This immediately ends the chat, attaches the last 10 messages for moderator review (auto-purged after 7 days), and ensures you are never paired again.
+        </p>
+        <label
+          htmlFor="report-reason"
+          className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+        >
+          Reason
+        </label>
+        <select
+          id="report-reason"
+          value={reportReason}
+          onChange={(e) => setReportReason(e.target.value)}
+          className="w-full px-3 py-2 text-xs rounded-control bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 mb-5"
+        >
+          <option value="Inappropriate behavior or harassment">
+            Inappropriate behavior or harassment
+          </option>
+          <option value="Attempted contact detail / handle solicitation">
+            Attempted contact / handle solicitation
+          </option>
+          <option value="Sexual or explicit content">Sexual or explicit content</option>
+          <option value="Spam or advertising">Spam or advertising</option>
+        </select>
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="secondary" onClick={() => setShowReportModal(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              setShowReportModal(false);
+              onReportAndBlock(reportReason);
+            }}
+          >
+            Report & Block
+          </Button>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

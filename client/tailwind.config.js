@@ -1,53 +1,55 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: 'class',
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['Inter', 'Noto Sans Malayalam', 'system-ui', '-apple-system', 'sans-serif'],
+      },
       colors: {
-        love: {
-          50: '#fff1f2',
-          100: '#ffe4e6',
-          200: '#fecdd3',
-          300: '#fda4af',
-          400: '#fb7185',
-          500: '#f43f5e',
-          600: '#e11d48',
-          700: '#be123c',
-          800: '#9f1239',
-          900: '#881337',
-          950: '#4c0519',
+        accent: {
+          50: '#eef2ff',
+          100: '#e0e7ff',
+          500: '#6366f1',
+          600: '#4f46e5',
+          700: '#4338ca',
         },
-        campus: {
-          dark: '#1e050c', // Romantic deep midnight burgundy
-          card: 'rgba(255, 255, 255, 0.12)',
-          border: 'rgba(255, 255, 255, 0.25)',
-          accent: '#f43f5e',
-          neon: '#fb7185'
-        }
-      },
-      animation: {
-        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-        'spin-slow': 'spin 12s linear infinite',
-        'heartbeat': 'heartbeat 1.5s ease-in-out infinite',
-        'float': 'float 4s ease-in-out infinite',
-      },
-      keyframes: {
-        heartbeat: {
-          '0%, 100%': { transform: 'scale(1)' },
-          '14%': { transform: 'scale(1.15)' },
-          '28%': { transform: 'scale(1)' },
-          '42%': { transform: 'scale(1.15)' },
-          '70%': { transform: 'scale(1)' },
+        success: {
+          50: '#ecfdf5',
+          500: '#10b981',
+          600: '#059669',
+          700: '#047857',
         },
-        float: {
-          '0%, 100%': { transform: 'translateY(0px)' },
-          '50%': { transform: 'translateY(-10px)' },
-        }
-      }
+        warning: {
+          50: '#fffbeb',
+          500: '#f59e0b',
+          600: '#d97706',
+          700: '#b45309',
+        },
+        danger: {
+          50: '#fef2f2',
+          500: '#ef4444',
+          600: '#dc2626',
+          700: '#b91c1c',
+        },
+      },
+      borderRadius: {
+        card: '12px',
+        control: '8px',
+      },
+      boxShadow: {
+        card: '0 1px 3px 0 rgb(0 0 0 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.06)',
+        elevated: '0 10px 25px -5px rgb(0 0 0 / 0.12), 0 8px 10px -6px rgb(0 0 0 / 0.08)',
+      },
+      transitionDuration: {
+        fast: '150ms',
+        normal: '200ms',
+      },
     },
   },
   plugins: [],
-}
+};
