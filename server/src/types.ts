@@ -9,6 +9,7 @@ export interface AuthenticatedUser {
 export interface UserSession {
   socketId: string;
   sessionToken: string;
+  emailHash: string;
   pseudonym: string;
   avatarColor: string;
   avatarEmoji?: string;
@@ -17,6 +18,7 @@ export interface UserSession {
   currentRoomId: string | null;
   partnerSocketId: string | null;
   infractionCount: number;
+  invalidPayloadCount: number;
   cooldownUntil: number | null;
   blockedUserIds: Set<string>; // Persistent across session: will not pair again
   createdAt: number;

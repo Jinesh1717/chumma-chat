@@ -27,23 +27,28 @@ export class Matchmaker {
   public registerSession(
     socketId: string,
     sessionToken: string,
+    emailHash: string,
     pseudonym: string,
     avatarColor: string,
-    zone: string = 'Campus Quad'
+    avatarEmoji?: string,
+    zone: string = 'Campus Lounge'
   ): UserSession {
-    // If previously known blocked list exists for this session token, retrieve it
-    const existingBlocked = this.tokenToBlockedPairs.get(sessionToken) || new Set<string>();
+    // If previously known blocked list exists for this emailHash, retrieve it
+    const existingBlocked = this.tokenToBlockedPairs.get(emailHash) || new Set<string>();
 
     const session: UserSession = {
       socketId,
       sessionToken,
+      emailHash,
       pseudonym,
       avatarColor,
+      avatarEmoji,
       zone,
       inQueue: false,
       currentRoomId: null,
       partnerSocketId: null,
       infractionCount: 0,
+      invalidPayloadCount: 0,
       cooldownUntil: null,
       blockedUserIds: existingBlocked,
       createdAt: Date.now()
@@ -54,6 +59,17 @@ export class Matchmaker {
     return session;
   }
 
+  public registerInvalidPayload(socketId: string): { count: number; cooldownSeconds: number } {
+    const session = this.sessions.get(socketId);
+    if (!session) return { count: 0, cooldownSeconds: 0 };
+    session.invalidPayloadCount += 1;
+    if (session.invalidPayloadCount >= 5) {
+      session.invalidPayloadCount = 0;
+      return this.registerInfraction(socketId);
+    }
+    return { count: session.invalidPayloadCount, cooldownSeconds: 0 };
+  }
+
   public getSession(socketId: string): UserSession | undefined {
     return this.sessions.get(socketId);
   }
@@ -62,8 +78,8 @@ export class Matchmaker {
     const session = this.sessions.get(socketId);
     if (!session) return;
 
-    // Save blocked list back to map
-    this.tokenToBlockedPairs.set(session.sessionToken, session.blockedUserIds);
+    // Save blocked list back to map keyed by emailHash
+    this.tokenToBlockedPairs.set(session.emailHash, session.blockedUserIds);
 
     // If waiting in queue, remove
     this.removeFromQueue(socketId);
@@ -153,8 +169,8 @@ export class Matchmaker {
       if (!candidate) continue;
 
       // Check blocked list: neither user must have blocked the other
-      const userBlockedCandidate = userSession.blockedUserIds.has(candidate.sessionToken);
-      const candidateBlockedUser = candidate.blockedUserIds.has(userSession.sessionToken);
+      const userBlockedCandidate = userSession.blockedUserIds.has(candidate.emailHash);
+      const candidateBlockedUser = candidate.blockedUserIds.has(userSession.emailHash);
 
       if (!userBlockedCandidate && !candidateBlockedUser) {
         return i;
@@ -209,9 +225,11 @@ export class Matchmaker {
         roomId,
         partnerPseudonym: user2.pseudonym,
         partnerColor: user2.avatarColor,
+        partnerEmoji: user2.avatarEmoji,
         partnerZone: user2.zone,
         myPseudonym: user1.pseudonym,
-        myColor: user1.avatarColor
+        myColor: user1.avatarColor,
+        myEmoji: user1.avatarEmoji
       });
     }
 
@@ -221,9 +239,11 @@ export class Matchmaker {
         roomId,
         partnerPseudonym: user1.pseudonym,
         partnerColor: user1.avatarColor,
+        partnerEmoji: user1.avatarEmoji,
         partnerZone: user1.zone,
         myPseudonym: user2.pseudonym,
-        myColor: user2.avatarColor
+        myColor: user2.avatarColor,
+        myEmoji: user2.avatarEmoji
       });
     }
 
@@ -297,11 +317,11 @@ export class Matchmaker {
         reportedSessionToken = partnerSession.sessionToken;
         reportedPseudonym = partnerSession.pseudonym;
 
-        // Mutual block: Ensure both never pair again
-        session.blockedUserIds.add(partnerSession.sessionToken);
-        partnerSession.blockedUserIds.add(session.sessionToken);
-        this.tokenToBlockedPairs.set(session.sessionToken, session.blockedUserIds);
-        this.tokenToBlockedPairs.set(partnerSession.sessionToken, partnerSession.blockedUserIds);
+        // Mutual block: Ensure both never pair again (keyed by emailHash)
+        session.blockedUserIds.add(partnerSession.emailHash);
+        partnerSession.blockedUserIds.add(session.emailHash);
+        this.tokenToBlockedPairs.set(session.emailHash, session.blockedUserIds);
+        this.tokenToBlockedPairs.set(partnerSession.emailHash, partnerSession.blockedUserIds);
       }
     }
 

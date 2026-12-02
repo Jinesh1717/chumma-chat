@@ -56,9 +56,18 @@ export default function App() {
     if (!session) return;
 
     const socket = io(BACKEND_URL, {
+      auth: {
+        sessionToken: session.sessionToken
+      },
       transports: ['websocket', 'polling']
     });
     socketRef.current = socket;
+
+    socket.on('connect_error', (err) => {
+      if (err.message === 'AUTH_REQUIRED' || err.message === 'INVALID_SESSION') {
+        setSession(null);
+      }
+    });
 
     socket.on('connect', () => {
       setSocketId(socket.id || '');
