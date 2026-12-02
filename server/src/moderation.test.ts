@@ -84,6 +84,13 @@ const messageCases: TestCase[] = [
   { input: 'you are an idiot and a loser', shouldPass: false, note: 'Harassment' },
   { input: 'patti myre', shouldPass: false, note: 'Manglish harassment' },
   { input: 'are you underage', shouldPass: false, note: 'Minor-related solicitation' },
+
+  // --- Emoji Moderation & False-Positive Checks ---
+  { input: '😂😂🔥👍', shouldPass: true, note: 'Normal friendly emojis' },
+  { input: '☕🍵🎮🎧🎉', shouldPass: true, note: 'Normal chill emojis' },
+  { input: '🍆💦', shouldPass: false, note: 'Suggestive emoji combination' },
+  { input: '🍑🍑', shouldPass: false, note: 'Repeated suggestive emoji' },
+  { input: 'send 🍑', shouldPass: false, note: 'Suggestive emoji + bait' },
 ];
 
 async function runTests() {

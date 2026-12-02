@@ -1,0 +1,6 @@
+{
+  "_category": "emoji-moderation",
+  "_todo": "TODO(reviewers): Extend suggestive emoji sequences or baiting combinations carefully. Keep neutral emojis (😂, 🔥, 👍, 🎉, ☕) allowed.",
+  "suggestiveEmojis": ["🍆", "🍑", "💦", "👅", "🔞", "🫦"],
+  "baitKeywords": ["dm", "pic", "pics", "snap", "send", "nude", "alone", "room", "cam", "video"]
+}

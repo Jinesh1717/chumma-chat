@@ -11,6 +11,9 @@ export function useReduceEffects() {
 
   useEffect(() => {
     localStorage.setItem('chumma_reduce_effects', String(reduceEffects));
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('reduce-effects', reduceEffects);
+    }
   }, [reduceEffects]);
 
   const toggleReduceEffects = () => setReduceEffects((prev) => !prev);

@@ -56,3 +56,32 @@
 - Update `server/src/integration.test.ts` (or Vitest suite) to test: `/api/session` with & without Turnstile (dev bypass), rate limits, max sockets per IP, authenticated socket join, matchmaking, strike ladder, ban expiry, shadow-ban matching, game happy paths, and `useConnectionSequence` state machine.
 - Update `Dockerfile`, `render.yaml`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY.md`, and in-app Rules & Privacy modal.
 - Final verification: grep for the old domain string (0 matches), `npm run typecheck`, `npm run build`, `npm test`.
+
+## Phase 7: Glass Design Language + Animated Emoji Background
+- **Glass Tokens (`client/src/index.css`, `client/tailwind.config.js`):**
+  - CSS variables for light & dark themes: `--glass-bg`, `--glass-bg-strong`, `--glass-border`, `--glass-shadow`, `--glass-blur`, `--glass-highlight`.
+  - Utility classes `.glass`, `.glass-strong`, `.glass-pill` with `backdrop-filter: blur(var(--glass-blur)) saturate(140%)`, subtle grain overlay, inner top highlight, and `@supports not (backdrop-filter: blur(1px))` fallback.
+  - Specular cursor-following sheen on desktop via `requestAnimationFrame` CSS variables (disabled on touch, `prefers-reduced-motion`, and Reduce effects).
+- **Ambient Background (`client/src/background/AmbientBackground.tsx`, `emojiRain.ts`, `EmojiRain.tsx`):**
+  - Layer 1: Slow drifting gradient orbs tied to theme and IST (`Asia/Kolkata`) time of day.
+  - Layer 2: Canvas 2D falling emoji particle system using pre-rendered offscreen sprites (`drawImage`, never `fillText` per frame), 3 depth layers, sine sway, slow rotation, friendly neutral whitelist only, 28 desktop / 14 mobile particles, 2s FPS auto-scaling (`<45` halve, `<30` disable), cursor repulsion on desktop, burst API (`match`, `message`, `win`, `leave`), tab-hidden pause, DPR cap 2, half-density or off while 3D map is active.
+- **Emoji Moderation (`server/src/moderation/lexicon/emoji.json`, `emojiModeration.ts`):**
+  - Block sexual/solicitation emoji combinations, repeated suggestive emojis, and suggestive emoji + bait words; unit tests with false-positive checks (`😂🔥👍`).
+
+## Phase 8: Conversation Window Redesign (Glass Chat)
+- Centered glass chat card (`max-w-[960px]`, full-bleed on mobile) with 3 zones:
+  - **Header (`glass-strong`):** partner avatar with connection-state glowing ring, pseudonym, animated mini Idukki link icon on start, Next (ESC) with confirm, Report/Block, "I'm uncomfortable", mute, effects/quality toggle.
+  - **Thread:** grouped bubbles, accent gradient self bubbles, `glass-strong` partner bubbles, hover/tap timestamps, spring entrance + send pop, glass pill date/system dividers, soft-red glass moderation banner, large emoji-only rendering (`<= 3` emojis, 2.2x), synced emoji reactions (`👍 😂 🔥 🎉 🙌`) via Socket.IO (`zod` validated, rate-limited), typing indicator bubble, "New messages" pill, virtualized/windowed >300 msgs, delivery ack checks (`message-send` ack).
+  - **Composer (`glass`):** auto-growing textarea (max 4 lines), 500-char counter near limit, morphing send button, neutral glass emoji picker with categories/search, quick-action chips ("Break the ice", "Play a game", "Soundboard"), 3 suggested icebreaker chips on chat start, `visualViewport` mobile keyboard docking, memoized message rows.
+
+## Phase 9: 3D, Animated, Entertaining Games
+- **Shared 3D Stage (`client/src/games3d/GameStage.tsx`, `gameJuice.ts`, `confetti3D.ts`):**
+  - Single lazy-loaded R3F `<Canvas>` inside the Games panel with responsive camera, soft lights, transparent background, `dpr={[1, 1.5]}`, `frameloop="demand"` for turn-based boards, hidden-tab pause, resource disposal, and automatic 2D/CSS fallback on low-end/no-WebGL/Reduce effects.
+  - Juice: anticipation, overshoot, squash-and-stretch, screen shake, instanced 3D confetti, floating score popups, 3-2-1-GO countdown, idle motion, sound + haptic sync.
+- **10 3D Game Scenes + 3D Soundboard (`client/src/games3d/scenes/`):**
+  - Connect-4 Blitz, Quick Doodle (2D canvas on tilted 3D easel + 3D flipping clue tiles), Would You Rather (tilting A/B cards + match beam + liquid gauge), Malayalam Cinema Emoji Guess (orbiting 3D emojis + clapperboard), Trivia Duel (timer ring + answer tiles + tug-of-war bar), Typing Race (2-lane 3D track + rockets/orbs), Two Truths & a Lie (3 flipping notecards + lie-detector gauge), Word Chain (linked 3D chain tiles + burning fuse), Tic-Tac-Toe & Rock-Paper-Scissors (3D grid / coin-emoji reveal + pips), Game Lobby ("who starts" 3D coin flip + preview cards), and 3D glass Soundboard pads with radial 4s cooldown & pulse ring.
+
+## Phase 10: Polish, Performance, Tests & Docs
+- **Adaptive Quality Manager (`client/src/lib/quality.ts`):** `auto` / `high` / `medium` / `low` / `off` persisted in `localStorage`, driving emoji rain, glass blur, 3D scenes, and animations.
+- **Accessibility & Performance:** Separate lazy chunks for 3D map and 3D games, `prefers-reduced-motion`, `< 3 Hz` flash guard, accessible DOM controls alongside 3D canvases.
+- **Tests & Docs:** Unit tests for emoji moderation, quality manager, and game state adapters; `docs/QA.md`; updated `README.md` & `CHANGELOG.md`; bundle size & FPS notes in final report.

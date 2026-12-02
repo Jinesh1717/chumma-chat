@@ -6,7 +6,10 @@ import { Lounge } from './components/Lounge.js';
 import { ExtraGameView } from './components/games/ExtraGames.js';
 import { useTheme } from './hooks/useTheme.js';
 import { useReduceEffects } from './hooks/useReduceEffects.js';
+import { useGlassSheen } from './hooks/useGlassSheen.js';
 import { useConnectionSequence } from './hooks/useConnectionSequence.js';
+import { AmbientBackground } from './background/AmbientBackground.js';
+import { triggerEmojiBurst, extractWhitelistedEmojis } from './background/emojiRainEngine.js';
 import { IdukkiMap2DFallback } from './three/IdukkiMap2DFallback.js';
 import {
   UserSession,
@@ -31,6 +34,7 @@ const BACKEND_URL = typeof window !== 'undefined' && window.location.port === '5
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const { reduceEffects, toggleReduceEffects } = useReduceEffects();
+  useGlassSheen(reduceEffects);
   const {
     phase: seqPhase,
     enterQueue: seqEnterQueue,
@@ -156,16 +160,21 @@ export default function App() {
       setDoodleState(null);
       setGameChallenge(null);
       startMatchSequence();
+      triggerEmojiBurst('match');
       if (!reduceEffects) sounds.triggerHaptic([20, 40, 20]);
     });
 
     socket.on('message-sent', (msg: ChatMessage) => {
       setMessages((prev) => [...prev, msg]);
+      const emojis = extractWhitelistedEmojis(msg.text);
+      if (emojis.length > 0) triggerEmojiBurst('message', emojis);
     });
 
     socket.on('message-received', (msg: ChatMessage) => {
       setMessages((prev) => [...prev, msg]);
       sounds.playMessagePing();
+      const emojis = extractWhitelistedEmojis(msg.text);
+      triggerEmojiBurst('message', emojis.length > 0 ? emojis : undefined);
     });
 
     socket.on('partner-typing', ({ isTyping }: { isTyping: boolean }) => {
@@ -206,6 +215,7 @@ export default function App() {
     });
 
     socket.on('partner-left', ({ reason }: { reason: string }) => {
+      triggerEmojiBurst('leave');
       setMessages((prev) => [
         ...prev,
         {
@@ -506,10 +516,11 @@ export default function App() {
     </Suspense>
   );
 
-  // 1. Entrance Landing Screen (3D/2D Idukki map hero)
+  // 1. Entrance Landing Screen (3D/2D Idukki map hero + half-density emoji rain)
   if (!session) {
     return (
       <MotionConfig reducedMotion={reduceEffects ? 'always' : 'user'}>
+        <AmbientBackground theme={theme} reduceEffects={reduceEffects} is3DMapActive />
         <LandingEntrance
           turnstileSiteKey={turnstileSiteKey}
           theme={theme}
@@ -549,9 +560,10 @@ export default function App() {
     );
   }
 
-  // 3. Clean Messenger Lounge (Zero WebGL during active chat)
+  // 3. Clean Messenger Lounge (Glass over AmbientBackground, Zero WebGL during active chat)
   return (
     <MotionConfig reducedMotion={reduceEffects ? 'always' : 'user'}>
+      <AmbientBackground theme={theme} reduceEffects={reduceEffects} />
       <Lounge
         socketId={socketId}
         session={session}

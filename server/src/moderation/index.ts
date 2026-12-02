@@ -1,6 +1,7 @@
 import { ModerationResult } from '../types.js';
 import { normalize } from './normalize.js';
 import { matchLexicon } from './lexicon.js';
+import { checkEmojiModeration } from './emoji.js';
 import { contextTracker } from './context.js';
 import { classifyWithLlm } from './llm.js';
 
@@ -80,6 +81,18 @@ export function moderateMessage(rawText: string): PipelineModerationResult {
       severity: 1,
       reason: 'Message exceeds the 500 character limit.',
       category: 'length',
+    };
+  }
+
+  // Emoji-sequence check (blocks suggestive emoji combos & baiting)
+  const emojiRes = checkEmojiModeration(text);
+  if (emojiRes.blocked) {
+    return {
+      allowed: false,
+      severity: emojiRes.severity,
+      category: emojiRes.category,
+      reason: emojiRes.reason,
+      ruleMatched: emojiRes.ruleMatched,
     };
   }
 

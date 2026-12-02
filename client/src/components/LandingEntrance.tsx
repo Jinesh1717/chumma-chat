@@ -110,7 +110,7 @@ export const LandingEntrance: React.FC<LandingEntranceProps> = ({
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-center items-center p-4 overflow-hidden">
+    <div className="relative min-h-screen w-full text-slate-900 dark:text-slate-100 flex flex-col justify-center items-center p-4 overflow-hidden">
       {/* Optional 3D / 2D Idukki Map Hero Background */}
       {heroBackground && (
         <div className="fixed inset-0 z-0">{heroBackground}</div>
@@ -137,7 +137,7 @@ export const LandingEntrance: React.FC<LandingEntranceProps> = ({
         transition={{ duration: 0.22 }}
         className="relative z-10 w-full max-w-md"
       >
-        <Card className="w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm">
+        <Card strong className="w-full">
           {/* Logo & Tagline */}
           <div className="flex flex-col items-center text-center mb-5">
             <motion.div layoutId="user-avatar" className="mb-3">

@@ -7,6 +7,7 @@ This directory contains categorized term lists loaded by `server/src/moderation/
 - `solicitation.json` (`severity: 3`): Solicitation, photo/video requests, and meetup-alone bait. Triggers immediate chat termination + 24h ban (or permanent ban for minor-related terms).
 - `harassment.json` (`severity: 2`): Abusive/harassing terms. Triggers drop + warning + strike ladder.
 - `contact-bait.json` (`severity: 1`): Off-platform migration bait. Triggers drop + warning + strike ladder.
+- `emoji.json` (`severity: 1` or `3`): Suggestive emojis & bait keywords. Repeated suggestive emojis or suggestive emoji + bait trigger `severity: 3`.
 
 ## How Malayalam-Speaking Reviewers Should Extend These Files
 1. Add base words in lowercase Roman/Manglish to `"terms"` (or multi-word phrases to `"phrases"`).

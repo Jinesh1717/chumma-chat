@@ -301,7 +301,7 @@ export const Lounge: React.FC<LoungeProps> = ({
   );
 
   return (
-    <div className="w-screen h-screen overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="relative z-10 w-screen h-screen overflow-hidden text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Screen-reader live region for incoming messages */}
       <div className="sr-only" aria-live="polite">
         {lastIncomingMessage ? `${lastIncomingMessage.senderPseudonym}: ${lastIncomingMessage.text}` : ''}
