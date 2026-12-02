@@ -1,0 +1,362 @@
+import { Server, Socket } from 'socket.io';
+import { v4 as uuidv4 } from 'uuid';
+import { UserSession, QueueStatus } from './types.js';
+import { generatePseudonym } from './auth.js';
+
+export interface ModeratorReport {
+  id: string;
+  reporterPseudonym: string;
+  reportedPseudonym: string;
+  reportedSessionToken: string;
+  reason: string;
+  timestamp: number;
+}
+
+export class Matchmaker {
+  private io: Server;
+  private sessions: Map<string, UserSession> = new Map(); // socketId -> UserSession
+  private tokenToBlockedPairs: Map<string, Set<string>> = new Map(); // sessionToken -> Set of blocked sessionTokens
+  private waitingQueue: string[] = []; // Array of socketIds waiting for a match
+  private activeRooms: Map<string, { user1: string; user2: string; startedAt: number }> = new Map();
+  private reportsLog: ModeratorReport[] = [];
+
+  constructor(io: Server) {
+    this.io = io;
+  }
+
+  public registerSession(
+    socketId: string,
+    sessionToken: string,
+    pseudonym: string,
+    avatarColor: string,
+    zone: string = 'Campus Quad'
+  ): UserSession {
+    // If previously known blocked list exists for this session token, retrieve it
+    const existingBlocked = this.tokenToBlockedPairs.get(sessionToken) || new Set<string>();
+
+    const session: UserSession = {
+      socketId,
+      sessionToken,
+      pseudonym,
+      avatarColor,
+      zone,
+      inQueue: false,
+      currentRoomId: null,
+      partnerSocketId: null,
+      infractionCount: 0,
+      cooldownUntil: null,
+      blockedUserIds: existingBlocked,
+      createdAt: Date.now()
+    };
+
+    this.sessions.set(socketId, session);
+    this.broadcastStats();
+    return session;
+  }
+
+  public getSession(socketId: string): UserSession | undefined {
+    return this.sessions.get(socketId);
+  }
+
+  public removeSession(socketId: string): void {
+    const session = this.sessions.get(socketId);
+    if (!session) return;
+
+    // Save blocked list back to map
+    this.tokenToBlockedPairs.set(session.sessionToken, session.blockedUserIds);
+
+    // If waiting in queue, remove
+    this.removeFromQueue(socketId);
+
+    // If currently in a room, inform partner
+    if (session.currentRoomId && session.partnerSocketId) {
+      const partnerSocket = this.io.sockets.sockets.get(session.partnerSocketId);
+      if (partnerSocket) {
+        partnerSocket.emit('partner-disconnected', {
+          reason: 'Your peer has driven away or disconnected.'
+        });
+        const partnerSession = this.sessions.get(session.partnerSocketId);
+        if (partnerSession) {
+          partnerSession.currentRoomId = null;
+          partnerSession.partnerSocketId = null;
+        }
+      }
+      this.activeRooms.delete(session.currentRoomId);
+    }
+
+    this.sessions.delete(socketId);
+    this.broadcastStats();
+  }
+
+  public joinQueue(socketId: string, zone?: string): boolean {
+    const session = this.sessions.get(socketId);
+    if (!session) return false;
+
+    // Check if user is in cooldown
+    if (session.cooldownUntil && session.cooldownUntil > Date.now()) {
+      const remainingSeconds = Math.ceil((session.cooldownUntil - Date.now()) / 1000);
+      const socket = this.io.sockets.sockets.get(socketId);
+      if (socket) {
+        socket.emit('moderation-warning', {
+          message: `You are temporarily on cooldown. Please wait ${remainingSeconds}s before re-entering matchmaking.`,
+          cooldownSeconds: remainingSeconds
+        });
+      }
+      return false;
+    }
+
+    if (zone) session.zone = zone;
+
+    // If already in an active room, cleanly leave it first
+    if (session.currentRoomId) {
+      this.leaveRoom(socketId, 'Searching for a new peer...');
+    }
+
+    // Already in queue?
+    if (session.inQueue) return true;
+
+    session.inQueue = true;
+
+    // Attempt to match with an existing user in queue
+    const matchIndex = this.findEligiblePartnerIndex(session);
+
+    if (matchIndex !== -1) {
+      const partnerSocketId = this.waitingQueue.splice(matchIndex, 1)[0];
+      const partnerSession = this.sessions.get(partnerSocketId);
+
+      if (partnerSession) {
+        this.createRoom(session, partnerSession);
+        return true;
+      }
+    }
+
+    // No match found yet: append to waiting queue
+    this.waitingQueue.push(socketId);
+    const socket = this.io.sockets.sockets.get(socketId);
+    if (socket) {
+      socket.emit('queue-joined', {
+        position: this.waitingQueue.length,
+        message: 'Looking for an anonymous peer in the campus zone...'
+      });
+    }
+
+    this.broadcastStats();
+    return true;
+  }
+
+  private findEligiblePartnerIndex(userSession: UserSession): number {
+    for (let i = 0; i < this.waitingQueue.length; i++) {
+      const candidateSocketId = this.waitingQueue[i];
+      if (candidateSocketId === userSession.socketId) continue;
+
+      const candidate = this.sessions.get(candidateSocketId);
+      if (!candidate) continue;
+
+      // Check blocked list: neither user must have blocked the other
+      const userBlockedCandidate = userSession.blockedUserIds.has(candidate.sessionToken);
+      const candidateBlockedUser = candidate.blockedUserIds.has(userSession.sessionToken);
+
+      if (!userBlockedCandidate && !candidateBlockedUser) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  public removeFromQueue(socketId: string): void {
+    const index = this.waitingQueue.indexOf(socketId);
+    if (index !== -1) {
+      this.waitingQueue.splice(index, 1);
+    }
+    const session = this.sessions.get(socketId);
+    if (session) {
+      session.inQueue = false;
+    }
+    this.broadcastStats();
+  }
+
+  private createRoom(user1: UserSession, user2: UserSession): void {
+    user1.inQueue = false;
+    user2.inQueue = false;
+
+    // Generate fresh pseudonyms for this private chat session to preserve true zero-trace anonymity
+    const fresh1 = generatePseudonym();
+    const fresh2 = generatePseudonym();
+    user1.pseudonym = fresh1.pseudonym;
+    user1.avatarColor = fresh1.avatarColor;
+    user2.pseudonym = fresh2.pseudonym;
+    user2.avatarColor = fresh2.avatarColor;
+
+    const roomId = `room_${uuidv4()}`;
+    user1.currentRoomId = roomId;
+    user1.partnerSocketId = user2.socketId;
+
+    user2.currentRoomId = roomId;
+    user2.partnerSocketId = user1.socketId;
+
+    this.activeRooms.set(roomId, {
+      user1: user1.socketId,
+      user2: user2.socketId,
+      startedAt: Date.now()
+    });
+
+    const socket1 = this.io.sockets.sockets.get(user1.socketId);
+    const socket2 = this.io.sockets.sockets.get(user2.socketId);
+
+    if (socket1) {
+      socket1.join(roomId);
+      socket1.emit('matched', {
+        roomId,
+        partnerPseudonym: user2.pseudonym,
+        partnerColor: user2.avatarColor,
+        partnerZone: user2.zone,
+        myPseudonym: user1.pseudonym,
+        myColor: user1.avatarColor
+      });
+    }
+
+    if (socket2) {
+      socket2.join(roomId);
+      socket2.emit('matched', {
+        roomId,
+        partnerPseudonym: user1.pseudonym,
+        partnerColor: user1.avatarColor,
+        partnerZone: user1.zone,
+        myPseudonym: user2.pseudonym,
+        myColor: user2.avatarColor
+      });
+    }
+
+    this.broadcastStats();
+  }
+
+  public leaveRoom(socketId: string, reason: string = 'Chat session ended.'): void {
+    const session = this.sessions.get(socketId);
+    if (!session || !session.currentRoomId) return;
+
+    const roomId = session.currentRoomId;
+    const partnerId = session.partnerSocketId;
+
+    if (partnerId) {
+      const partnerSession = this.sessions.get(partnerId);
+      if (partnerSession) {
+        partnerSession.currentRoomId = null;
+        partnerSession.partnerSocketId = null;
+      }
+      const partnerSocket = this.io.sockets.sockets.get(partnerId);
+      if (partnerSocket) {
+        partnerSocket.leave(roomId);
+        partnerSocket.emit('partner-left', { reason });
+      }
+    }
+
+    const socket = this.io.sockets.sockets.get(socketId);
+    if (socket) {
+      socket.leave(roomId);
+      socket.emit('chat-ended', { reason: 'You left the chat.' });
+    }
+
+    session.currentRoomId = null;
+    session.partnerSocketId = null;
+    this.activeRooms.delete(roomId);
+    this.broadcastStats();
+  }
+
+  public skipPartner(socketId: string): void {
+    const session = this.sessions.get(socketId);
+    if (!session || !session.currentRoomId) return;
+
+    const partnerId = session.partnerSocketId;
+    this.leaveRoom(socketId, 'Your peer skipped to the next stranger.');
+
+    // Auto-requeue the initiating user immediately
+    this.joinQueue(socketId);
+
+    // If partner is still connected, let them know they can match again
+    if (partnerId) {
+      const partnerSocket = this.io.sockets.sockets.get(partnerId);
+      if (partnerSocket) {
+        partnerSocket.emit('ready-to-queue', {
+          message: 'Peer skipped. Press Space or E to match again!'
+        });
+      }
+    }
+  }
+
+  public reportAndBlock(socketId: string, reason: string): void {
+    const session = this.sessions.get(socketId);
+    if (!session) return;
+
+    const partnerId = session.partnerSocketId;
+    let reportedSessionToken = '';
+    let reportedPseudonym = 'Unknown Peer';
+
+    if (partnerId) {
+      const partnerSession = this.sessions.get(partnerId);
+      if (partnerSession) {
+        reportedSessionToken = partnerSession.sessionToken;
+        reportedPseudonym = partnerSession.pseudonym;
+
+        // Mutual block: Ensure both never pair again
+        session.blockedUserIds.add(partnerSession.sessionToken);
+        partnerSession.blockedUserIds.add(session.sessionToken);
+        this.tokenToBlockedPairs.set(session.sessionToken, session.blockedUserIds);
+        this.tokenToBlockedPairs.set(partnerSession.sessionToken, partnerSession.blockedUserIds);
+      }
+    }
+
+    // Log the report for administrative moderation
+    const report: ModeratorReport = {
+      id: uuidv4(),
+      reporterPseudonym: session.pseudonym,
+      reportedPseudonym,
+      reportedSessionToken,
+      reason: reason || 'Inappropriate behavior or community guidelines violation',
+      timestamp: Date.now()
+    };
+    this.reportsLog.push(report);
+
+    // Terminate room and inform both
+    this.leaveRoom(socketId, 'Room terminated due to user report. You will never be matched with this peer again.');
+
+    const socket = this.io.sockets.sockets.get(socketId);
+    if (socket) {
+      socket.emit('report-acknowledged', {
+        message: 'Peer reported and permanently blocked. Matchmaking blacklist updated.'
+      });
+    }
+  }
+
+  public registerInfraction(socketId: string): { count: number; cooldownSeconds: number } {
+    const session = this.sessions.get(socketId);
+    if (!session) return { count: 0, cooldownSeconds: 0 };
+
+    session.infractionCount += 1;
+
+    // 3 consecutive infractions -> 30-second cooldown
+    if (session.infractionCount >= 3) {
+      session.cooldownUntil = Date.now() + 30 * 1000;
+      session.infractionCount = 0; // reset counter after penalty
+      return { count: 3, cooldownSeconds: 30 };
+    }
+
+    return { count: session.infractionCount, cooldownSeconds: 0 };
+  }
+
+  public getStats(): QueueStatus {
+    return {
+      onlineCount: this.sessions.size,
+      queueCount: this.waitingQueue.length,
+      activeChatsCount: this.activeRooms.size
+    };
+  }
+
+  public getReports(): ModeratorReport[] {
+    return this.reportsLog;
+  }
+
+  private broadcastStats(): void {
+    const stats = this.getStats();
+    this.io.emit('stats-update', stats);
+  }
+}

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: campus-love-chat
+    env: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: node server/dist/server.js
+    envVars:
+      - key: PORT
+        value: 4000
+      - key: NODE_ENV
+        value: production
+      - key: ALLOWED_DOMAIN
+        value: gecidukki.ac.in
